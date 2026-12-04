@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 4,
-    "versionName": "0.3.1",
-    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.3.1.apk",
-    "md5": "8436ae613c24672842d06c67cfda0b92",
-    "size": 16518458,
-    "notes": "控件抓取上云（悬浮球抓树+存本地+Gitee存档），脚本包云更新（下载/校验/原子替换）",
+    "versionCode": 5,
+    "versionName": "0.3.2",
+    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.3.2.apk",
+    "md5": "3c66c80dba3d2f1ac68a7dd2be63bc3d",
+    "size": 16519854,
+    "notes": "返回键分级：子页回主界面，主界面连按两次才退出；修脚本状态文案重复",
     "force": false
   },
   "projects": [
