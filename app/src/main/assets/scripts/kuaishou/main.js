@@ -250,27 +250,42 @@ function waitTaskPage(limitSec, hint) {
 }
 
 /**
- * 在清单里按「点击文本」找东西点。
- * 参数是用竖线分开的多个文本，从左到右谁先匹配上就点谁，一次只点一个。
- * 走的是文字包含匹配，填片段就行。
+ * 在清单里按「点击文本」找候选节点。
+ *
+ * 关键词按填写的先后顺序优先，同一个关键词命中多个节点时取**面积最大**的那个。
+ * 为什么取最大：快手这类卡片上同一个词会出现两遍，一遍是灰色小标签
+ * 「小说推荐 免费阅读」，一遍是下面的大按钮。按遍历顺序取第一个经常点到小标签，
+ * 点上去什么都没发生，脚本却以为点过了。按钮一定比标签大。
  */
-function clickOneByTexts(spec, arr) {
+function findSpecNode(spec, arr) {
     var parts = spec.split("|");
     for (var i = 0; i < parts.length; i++) {
         var p = parts[i].trim();
         if (!p) continue;
+        var best = null;
+        var bestArea = -1;
         for (var j = 0; j < arr.length; j++) {
             var n = arr[j];
             if (!n.on) continue;
             if ((n.t || "").indexOf(p) < 0) continue;
-            var cx = (n.x1 + n.x2) / 2;
-            var cy = (n.y1 + n.y2) / 2;
-            toast("点开「" + p + "」");
-            ui.log("命中「" + p + "」，点 (" + Math.round(cx) + "," + Math.round(cy) + ")");
-            return ui.tap(cx, cy) ? p : null;
+            var area = (n.x2 - n.x1) * (n.y2 - n.y1);
+            if (area > bestArea) {
+                bestArea = area;
+                best = n;
+            }
         }
+        if (best != null) return { word: p, node: best };
     }
     return null;
+}
+
+/** 在节点范围内随机取点，不固定打中心（真人也不会每次都点正中间） */
+function tapInside(n) {
+    var w = n.x2 - n.x1;
+    var h = n.y2 - n.y1;
+    var x = n.x1 + w * (0.18 + Math.random() * 0.64);
+    var y = n.y1 + h * (0.28 + Math.random() * 0.44);
+    return ui.tap(x, y);
 }
 
 /**
@@ -284,16 +299,46 @@ function clickOneByTexts(spec, arr) {
  * 所以每一步之间都要 waitLoad，退出统一交给 smartBack()，由壳判断该点哪儿。
  */
 /**
- * 按「点击文本」配置在屏幕上找一次。找到就点，返回命中的文字；没找到返回 null。
- * 找不到时把扫到的文字节点数写进日志，方便判断是配置没读到、还是页面确实没这个字。
+ * 按「点击文本」配置在屏幕上找一次。找到就点，返回命中的节点；没找到返回 null。
+ *
+ * 每次调用都必定留一行日志（命中 / 没找到 / 点了没跳走），
+ * 这样「到底有没有执行到这一步」从日志就能直接看出来，不用再反推。
  */
-function tryClickSpec(spec) {
+function tryClickSpec(spec, attempt) {
     var raw;
     try { raw = JSON.parse(ui.screen()); } catch (e) { raw = []; }
-    var hit = clickOneByTexts(spec, raw);
+    var hit = findSpecNode(spec, raw);
     if (hit == null) {
-        ui.log("扫了 " + raw.length + " 个文字节点，没找到「" + spec + "」");
+        ui.log("第 " + attempt + " 次扫：扫了 " + raw.length + " 个文字节点，没有「" + spec + "」");
+        return null;
     }
+    var b = hit.node;
+    ui.log("第 " + attempt + " 次扫：命中「" + hit.word + "」 [" +
+        b.x1 + "," + b.y1 + "][" + b.x2 + "," + b.y2 + "]，点进去");
+
+    // 点完立刻验一次：页面跳走了才算点成。
+    // 原来点一下就当成功，实际经常点在没反应的标签上，然后整条广告都不再补点。
+    tapInside(b);
+    waitLoad(900, 1400);
+    var after;
+    try { after = JSON.parse(ui.screen()); } catch (e) { after = []; }
+    // 跳走的样子：卡片上的字没了，或者已经站在落地页（小说页/推广视频页）上。
+    // 注意不能用「已成功领取」判断——广告页本来就一直有这行字，拿它当跳转信号会永远判成功。
+    var landed = false;
+    for (var k = 0; k < after.length; k++) {
+        var t2 = after[k].t || "";
+        if (t2.indexOf("阅读原文") >= 0 || t2.indexOf("目录") >= 0 ||
+            t2.indexOf("看视频免广告") >= 0 || t2.indexOf("上滑继续观看视频") >= 0) {
+            landed = true;
+            break;
+        }
+    }
+    var stillThere = findSpecNode(spec, after) != null;
+    if (stillThere && !landed) {
+        ui.log("第 " + attempt + " 次：点了没反应，卡片还在原位");
+        return null;
+    }
+    ui.log("第 " + attempt + " 次：点开了「" + hit.word + "」");
     return hit;
 }
 
@@ -381,7 +426,8 @@ function settleAds() {
     var stayed = false;     // 金币到账后是否已经做过随机停留
     var closeTries = 0;     // 关广告点了几次
     var landingTries = 0;   // 从落地页往外退了几次
-    var clickedCreative = false; // 这条广告链上是否已经点过「点击文本」
+    var creativeOpened = false;  // 当前这支广告是否已经点开过卡片
+    var creativeTries = 0;       // 当前这支广告扫了几次「点击文本」
     var tick = 0;
 
     while (true) {
@@ -442,6 +488,11 @@ function settleAds() {
                 ui.tap(s3.claimX, s3.claimY);
                 toast("已领奖励");
                 ui.log("已点领取奖励");
+                // 领完这支就结束了，后面是新的一支，计数跟着清零
+                closeTries = 0;
+                creativeOpened = false;
+                creativeTries = 0;
+                stayed = false;
             } else {
                 ui.log("没拿到领取奖励的位置");
             }
@@ -459,7 +510,12 @@ function settleAds() {
                 toast("点了继续观看，等新广告 " + contCount + "/5");
                 ui.log("弹窗：点「" + s.contText + "」，第 " + contCount + " 次，后面是新广告");
                 ui.tap(s.contX, s.contY);
-                stayed = false;   // 新广告会重新出「已成功领取」，停留要重新算
+                // 下面这支是全新广告，所有「这支广告做过什么」的计数一起清零，
+                // 否则上一支点过卡片/关过广告，新的一支就再也不点了
+                stayed = false;
+                closeTries = 0;
+                creativeOpened = false;
+                creativeTries = 0;
                 ui.sleep(2500);
                 spentMs += 2500;
                 continue;
@@ -481,27 +537,34 @@ function settleAds() {
         if (s.earned) {
             idleMs = 0;
 
-            // 「点击文本」要在金币一到账就点，不能等随机停留。
-            // 这段停留有几秒到三十秒，快手经常在这期间自己把广告收走、退回任务页，
-            // 等脚本回头再找「免费阅读」时它已经不在了，表现就是「没点，直接关广告」。
+            // 「点击文本」要在金币一到账就开始找，不能等随机停留。
+            // 停留有几秒到三十秒，快手经常在这期间把广告收走、退回任务页。
+            //
+            // 这里有三个原来写错的地方，一起改了：
+            //  · 原来只扫一次就把 clickedCreative 置 true，卡片晚渲染就永远点不到
+            //    → 改成最多扫 3 次，扫不到不封口
+            //  · 原来条件里带着 closeTries === 0，同一支广告关过一次就再也不点
+            //    → 去掉这把锁，点不点卡片和关了几次没有关系
+            //  · 原来点一下就当成功，其实可能点在没反应的小标签上
+            //    → 点完立刻验页面是否跳走，没跳算这次失败，继续重试
             var spec = ui.param("clickTexts", "");
-            if (spec && closeTries === 0 && !clickedCreative) {
-                clickedCreative = true;
-                var hit = tryClickSpec(spec);
-                if (hit == null) {
-                    // 有时候卡片晚半拍才渲染出来，再补一次
-                    waitLoad(1200, 2000);
-                    hit = tryClickSpec(spec);
-                }
+            if (spec && !creativeOpened && creativeTries < 3) {
+                creativeTries++;
+                var hit = tryClickSpec(spec, creativeTries);
                 if (hit != null) {
-                    ui.log("已点开「" + hit + "」，开始浏览");
+                    creativeOpened = true;
                     browseOpened();
                     spentMs += 9000;
                     var sBack = snap();
                     if (sBack.taskPage) return true;
                     if (sBack.landing) continue;
+                } else if (creativeTries < 3) {
+                    // 卡片常常比金币晚一两秒才渲染出来，等一会儿回到循环顶重新抄清单再扫
+                    ui.log("卡片可能还没渲染，等 1~2 秒再扫第 " + (creativeTries + 1) + " 次");
+                    waitLoad(1200, 2000);
+                    continue;
                 } else {
-                    ui.log("「" + spec + "」没找到，这一轮直接关广告");
+                    ui.log("「" + spec + "」扫了 3 次都没有，这条广告直接关");
                 }
             }
 
