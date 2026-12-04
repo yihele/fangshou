@@ -1,6 +1,7 @@
 package com.zidongqiao.shell.core
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.provider.Settings
 import androidx.compose.ui.graphics.Color
@@ -231,7 +232,50 @@ class ShellRepository(private val appContext: Context) {
             log(LogLevel.ERR, p.name, "这个项目还没有脚本（本地无 main.js）")
             return
         }
+
+        // 启动这一下，壳自己在前台。脚本第一步就判断「在不在目标 App」，
+        // 不把目标 App 拉起来的话，它第一句就判定不在，直接退出。
+        // 所以先拉起 App，等它切到前台，再交给引擎。
+        val pkgs = p.pkg.split('|').map { it.trim() }.filter { it.isNotEmpty() }
+        val fg = currentForeground()
+        if (pkgs.isNotEmpty() && pkgs.none { fg == it }) {
+            val target = pkgs.firstOrNull { launchApp(it) != null }
+            if (target == null) {
+                log(LogLevel.ERR, p.name, "拉不起目标 App：${p.pkg}，可能没装")
+                return
+            }
+            log(LogLevel.INFO, p.name, "已把 $target 拉到前台，等它起来再跑")
+            scope.launch {
+                delay(1800)
+                engine.start(id)
+            }
+            return
+        }
+
         engine.start(id)
+    }
+
+    /** 当前活动窗口的包名，比「最后一个无障碍事件」准 */
+    private fun currentForeground(): String =
+        com.zidongqiao.shell.accessibility.AutoAccessibilityService.instance
+            ?.rootInActiveWindow?.packageName?.toString()
+            ?: com.zidongqiao.shell.accessibility.AutoAccessibilityService.lastEventPackage.orEmpty()
+
+    /** 按包名拉起 App，拉得起来返回包名，拉不起来返回 null */
+    private fun launchApp(pkg: String): String? {
+        return try {
+            val i = appContext.packageManager.getLaunchIntentForPackage(pkg) ?: return null
+            i.addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+                        Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT
+            )
+            appContext.startActivity(i)
+            pkg
+        } catch (t: Throwable) {
+            log(LogLevel.WARN, "启动器", "拉起 $pkg 失败：" + t.message)
+            null
+        }
     }
 
     fun checkUpdate(onDone: (String) -> Unit = {}) {

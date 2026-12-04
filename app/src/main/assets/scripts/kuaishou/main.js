@@ -37,6 +37,9 @@ function run() {
         return;
     }
 
+    // 壳启动脚本时会把快手拉到前台，这里等它切过来再读界面
+    ui.sleep(1500);
+
     var pkg = ui.pkg();
     ui.log("当前前台：" + (pkg || "读不到"));
     if (pkg && pkg.indexOf("kuaishou") < 0 && pkg.indexOf("gifmaker") < 0) {

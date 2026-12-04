@@ -276,8 +276,14 @@ class ScriptBridge(
     fun screenWidth(): Int = service()?.resources?.displayMetrics?.widthPixels ?: 0
     fun screenHeight(): Int = service()?.resources?.displayMetrics?.heightPixels ?: 0
 
-    /** 当前前台应用包名 */
-    fun foregroundPackage(): String = AutoAccessibilityService.lastEventPackage.orEmpty()
+    /**
+     * 当前前台应用包名。
+     * 优先读活动窗口，而不是「最后一个无障碍事件」——
+     * 事件是滞后的，脚本刚起来时可能还停在壳自己身上。
+     */
+    fun foregroundPackage(): String =
+        service()?.rootInActiveWindow?.packageName?.toString()
+            ?: AutoAccessibilityService.lastEventPackage.orEmpty()
 
     /** 脚本主动结束自己 */
     fun stop() {
