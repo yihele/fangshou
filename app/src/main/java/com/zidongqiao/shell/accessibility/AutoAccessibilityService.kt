@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlin.random.Random
+import com.zidongqiao.shell.core.AccessibilityEntry
 
 /** 准星反查的结果 */
 data class HitNode(
@@ -37,6 +38,13 @@ class AutoAccessibilityService : AccessibilityService() {
             FloatGrab.restore(this)
         } catch (t: Throwable) {
             // 悬浮球起不来不能影响服务本身
+        }
+        // 用户刚从壳里跳去系统设置开的这个开关：开关一打开，就把壳的主界面拉回前台，
+        // 省得压在系统设置里按好几次返回。不是从壳跳过去的不会动作
+        try {
+            AccessibilityEntry.backIfPending(this)
+        } catch (t: Throwable) {
+            // 跳不回来也不能影响服务本身
         }
         // 无障碍连上的这一刻把前台服务拉起来，给进程一个前台身份，降低被系统清理的概率。
         // 放在这里而不是 App.onCreate：此时进程有系统绑定的服务，不受后台启动前台服务的限制

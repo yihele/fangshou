@@ -80,6 +80,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.zidongqiao.shell.core.AccessibilityEntry
 
 class MainActivity : ComponentActivity() {
 
@@ -104,7 +105,8 @@ class MainActivity : ComponentActivity() {
                 Root(
                     repo = repo,
                     onOpenAccessibility = {
-                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        // 统一走这个出口：跳过去之前记一笔，开关打开后自动把主界面拉回来
+                        AccessibilityEntry.openSettings(this)
                     }
                 )
             }
@@ -275,12 +277,10 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
                                 },
                                 accessibilityOn = shell.accessibilityOn,
                                 onOpenAccessibility = {
-                                    // 掉了只能人自己回去开，应用没有任何办法程序化打开它
+                                    // 掉了只能人自己回去开，应用没有任何办法程序化打开它。
+                                    // 走统一出口，开关打开后自动回主界面，不用按返回
                                     try {
-                                        ctx.startActivity(
-                                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
+                                        AccessibilityEntry.openSettings(ctx)
                                     } catch (t: Throwable) {
                                         Toast.makeText(ctx, "打不开无障碍设置页", Toast.LENGTH_SHORT).show()
                                     }
