@@ -30,6 +30,18 @@ function counting() {
     return ui.exists("后可领取");
 }
 
+/**
+ * 气泡提示。壳 0.4.5 起才有 ui.toast；老壳没有这个函数，
+ * 直接调会抛 TypeError 把脚本打断，所以这里降级成写日志。
+ */
+function toast(msg) {
+    if (typeof ui.toast === "function") {
+        ui.toast(msg);
+    } else {
+        ui.log(msg);
+    }
+}
+
 /** 从「17s后可领取1095金币」里抠出剩余秒数，抠不到返回 -1 */
 function countdownLeft() {
     var list = JSON.parse(ui.nodes("后可领取"));
@@ -130,7 +142,7 @@ function clickOneByTexts(spec) {
             if (n.on && n.x2 > n.x1 && n.y2 > n.y1) {
                 var cx = (n.x1 + n.x2) / 2;
                 var cy = (n.y1 + n.y2) / 2;
-                ui.toast("点开「" + p + "」");
+                toast("点开「" + p + "」");
                 ui.log("命中「" + p + "」，点 (" + Math.round(cx) + "," + Math.round(cy) + ")");
                 return ui.tap(cx, cy) ? p : null;
             }
@@ -144,24 +156,24 @@ function clickOneByTexts(spec) {
  * 往上滑是看下面的内容；人在不在都行，到点自己退。
  */
 function browseOpened() {
-    ui.toast("页面加载中");
+    toast("页面加载中");
     ui.log("点开了，先等 3 秒加载");
     ui.sleep(3000);
 
     var times = ui.rand(1, 6);   // 1~5 次
-    ui.toast("开始浏览，向上滑 " + times + " 次");
+    toast("开始浏览，向上滑 " + times + " 次");
     ui.log("随机向上滑 " + times + " 次");
     for (var i = 0; i < times; i++) {
         if (!ui.ready()) break;
         if (isTaskPage() || counting() || earned() || hasClaim()) break;
         ui.swipeUp();
-        ui.toast("上滑 " + (i + 1) + "/" + times);
+        toast("上滑 " + (i + 1) + "/" + times);
         ui.sleep(ui.rand(1500, 3000));
     }
 
     ui.sleep(ui.rand(1500, 3000));
 
-    ui.toast("退回广告页");
+    toast("退回广告页");
     for (var k = 0; k < 3; k++) {
         if (isTaskPage() || counting() || earned() || hasClaim()) break;
         ui.back();
@@ -189,8 +201,8 @@ function waitAdDone() {
         if (counting()) {
             if (waited % 3000 === 0) {
                 var left = countdownLeft();
-                if (left >= 0) ui.toast("等待广告 " + left + "s");
-                else ui.toast("等待广告");
+                if (left >= 0) toast("等待广告 " + left + "s");
+                else toast("等待广告");
             }
             ui.sleep(1000);
             waited += 1000;
@@ -216,11 +228,11 @@ function waitAdDone() {
     // ---- 第二段：金币到账后随机停 0~30 秒，再点关闭 ----
     if (earned() && !hasClaim()) {
         var stopSec = ui.rand(0, 31);
-        ui.toast("金币已到账，停留 " + stopSec + " 秒");
+        toast("金币已到账，停留 " + stopSec + " 秒");
         ui.log("金币已到账，随机停 " + stopSec + " 秒再关广告");
         for (var i = 0; i < stopSec; i++) {
             if (!ui.ready() || isTaskPage()) break;
-            if (i > 0 && i % 3 === 0) ui.toast("停留中，还剩 " + (stopSec - i) + " 秒");
+            if (i > 0 && i % 3 === 0) toast("停留中，还剩 " + (stopSec - i) + " 秒");
             ui.sleep(1000);
         }
         if (isTaskPage()) return true;
@@ -236,7 +248,7 @@ function waitAdDone() {
             }
         }
 
-        ui.toast("关闭广告");
+        toast("关闭广告");
         closeAd();
         ui.sleep(2500);
         if (isTaskPage()) return true;
@@ -247,10 +259,10 @@ function waitAdDone() {
     if (hasClaim()) {
         var gapSec = ui.rand(0, 6);
         if (isPaidClaim()) {
-            ui.toast("付费奖励框，等 " + gapSec + " 秒");
+            toast("付费奖励框，等 " + gapSec + " 秒");
             ui.log("付费额外奖励框，等 " + gapSec + " 秒后退出");
         } else {
-            ui.toast("奖励框出来了，等 " + gapSec + " 秒");
+            toast("奖励框出来了，等 " + gapSec + " 秒");
             ui.log("奖励框出来了，等 " + gapSec + " 秒再点领取奖励");
         }
         ui.sleep(gapSec * 1000);
@@ -258,9 +270,9 @@ function waitAdDone() {
 
         if (isPaidClaim()) {
             dropPaidClaim();
-            ui.toast("已放弃付费奖励");
+            toast("已放弃付费奖励");
         } else if (ui.click("领取奖励")) {
-            ui.toast("已领奖励");
+            toast("已领奖励");
             ui.log("已点领取奖励");
         } else {
             ui.log("点领取奖励失败");
@@ -278,7 +290,7 @@ function waitAdDone() {
 }
 
 function run() {
-    ui.toast("脚本启动");
+    toast("脚本启动");
     ui.log("=== 快手看广告 ===");
 
     if (!ui.ready()) {
@@ -300,7 +312,7 @@ function run() {
         ui.log("没认出任务界面：缺「任务中心」或「看广告得金币」，退出");
         return;
     }
-    ui.toast("已到任务中心");
+    toast("已到任务中心");
     ui.log("已确认在任务界面");
 
     var total = parseInt(ui.param("rounds", "20"), 10);
@@ -332,7 +344,7 @@ function run() {
             ui.sleep(ui.rand(2000, 3500));
             continue;
         }
-        ui.toast("点击领福利，等广告");
+        toast("点击领福利，等广告");
         ui.log("第 " + n + " 轮：已点领福利，等广告");
 
         ui.sleep(ui.rand(2000, 3000));
@@ -347,13 +359,13 @@ function run() {
         }
 
         done++;
-        ui.toast("第 " + n + " 轮完成");
+        toast("第 " + n + " 轮完成");
         ui.log("第 " + n + " 轮完成，累计 " + done + " 轮");
 
         // 回到任务页后停 0~5 秒，下一轮重新点「领福利」再开一次广告
         ui.sleep(ui.rand(0, 6) * 1000);
     }
 
-    ui.toast("脚本结束，成功 " + done + " 轮");
+    toast("脚本结束，成功 " + done + " 轮");
     ui.log("跑完了，成功 " + done + " 轮");
 }

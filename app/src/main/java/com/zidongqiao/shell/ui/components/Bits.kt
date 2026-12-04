@@ -226,8 +226,14 @@ fun ThinBar(
     progress: Float,
     color: Color,
     height: Dp = 5.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    minVisible: Boolean = false
 ) {
+    // 刚开始的几个百分点只有一两个像素，肉眼跟 0% 分不开，
+    // 需要它至少是个能看见的短线时传 minVisible
+    val width = progress.coerceIn(0f, 1f).let {
+        if (minVisible && it > 0f) it.coerceAtLeast(0.02f) else it
+    }
     Box(
         modifier
             .fillMaxWidth()
@@ -237,7 +243,7 @@ fun ThinBar(
     ) {
         Box(
             Modifier
-                .fillMaxWidth(progress.coerceIn(0f, 1f))
+                .fillMaxWidth(width)
                 .height(height)
                 .clip(RoundedCornerShape(50))
                 .background(

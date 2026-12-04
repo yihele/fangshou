@@ -42,6 +42,7 @@ import com.zidongqiao.shell.ui.theme.Palette
 fun UpdateDialog(
     release: ShellRelease,
     progress: Float?,
+    ready: Boolean,
     error: String?,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
@@ -125,13 +126,28 @@ fun UpdateDialog(
             }
 
             if (busy) {
+                val p = (progress ?: 0f).coerceIn(0f, 1f)
+                val pct = (p * 100).toInt()
                 Spacer(Modifier.height(12.dp))
-                ThinBar(progress ?: 0f, Palette.Primary)
-                Spacer(Modifier.height(6.dp))
+                ThinBar(p, Palette.Primary, height = 8.dp, minVisible = true)
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    "下载中 ${((progress ?: 0f) * 100).toInt()}%",
-                    color = Palette.TextFaint,
-                    fontSize = 10.5.sp
+                    if (release.size > 0)
+                        "下载中 $pct%（${SelfUpdater.humanSize((p * release.size).toLong())} / ${SelfUpdater.humanSize(release.size)}）"
+                    else
+                        "下载中 $pct%",
+                    color = Palette.TextDim,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+
+            if (ready && !busy && error == null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "已下载并校验通过，点下面按钮安装",
+                    color = Palette.Primary,
+                    fontSize = 11.5.sp
                 )
             }
 
@@ -176,7 +192,12 @@ fun UpdateDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        if (busy) "下载中…" else if (error != null) "重试" else "立即更新",
+                        when {
+                            busy -> "下载中…"
+                            ready -> "安装"
+                            error != null -> "重试"
+                            else -> "立即更新"
+                        },
                         color = if (busy) Palette.TextDim else Color(0xFF04140D),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold

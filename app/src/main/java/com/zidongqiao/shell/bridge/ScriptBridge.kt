@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import com.zidongqiao.shell.accessibility.AutoAccessibilityService
+import com.zidongqiao.shell.accessibility.FloatToast
 import com.zidongqiao.shell.core.ParamStore
 import kotlin.random.Random
 
@@ -283,6 +284,9 @@ class ScriptBridge(
     fun toast(msg: String) {
         log("INFO", msg)
         val text = msg.take(60)
+        // 先走无障碍悬浮窗（脚本运行时壳在后台，系统 Toast 会被拦），
+        // 服务没起来或加不上窗口时才退回系统 Toast
+        if (FloatToast.show(text)) return
         mainHandler.post {
             try {
                 Toast.makeText(appContext, text, Toast.LENGTH_SHORT).show()

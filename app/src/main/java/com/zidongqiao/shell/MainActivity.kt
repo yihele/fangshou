@@ -78,6 +78,7 @@ import com.zidongqiao.shell.ui.theme.ZidongQiaoTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : ComponentActivity() {
 
@@ -134,6 +135,8 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
     var progress by remember { mutableStateOf<Float?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var lastStep by remember { mutableStateOf(-1) }
+    // 下好并校验过的安装包，非空时按钮变成「安装」，不再自动弹安装器
+    var apkReady by remember { mutableStateOf<File?>(null) }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val main = remember { Handler(Looper.getMainLooper()) }
@@ -268,45 +271,57 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
             UpdateDialog(
                 release = release,
                 progress = progress,
+                ready = apkReady != null,
                 error = error,
                 onDismiss = {
                     error = null
                     progress = null
+                    apkReady = null
                     repo.dismissUpdate()
                 },
                 onConfirm = {
                     error = null
-                    lastStep = -1
-                    progress = 0f
-                    scope.launch {
-                        val file = SelfUpdater.apkFile(ctx)
-                        val ok = withContext(Dispatchers.IO) {
-                            Net.download(release.url, file) { p ->
-                                val step = (p * 100).toInt()
-                                if (step != lastStep) {
-                                    lastStep = step
-                                    main.post { progress = p }
+                    val done = apkReady
+                    if (done != null) {
+                        // 已经下好并校验过，这一下点的就是安装
+                        when (SelfUpdater.install(ctx, done)) {
+                            SelfUpdater.InstallResult.STARTED -> {
+                                apkReady = null
+                                error = null
+                            }
+                            SelfUpdater.InstallResult.NEED_PERMISSION ->
+                                error = "已跳到授权页，打开「安装未知应用」后回来点安装"
+                            SelfUpdater.InstallResult.FAILED -> error = "调起安装失败，检查文件是否完整"
+                        }
+                    } else {
+                        lastStep = -1
+                        progress = 0f
+                        scope.launch {
+                            val file = SelfUpdater.apkFile(ctx)
+                            val ok = withContext(Dispatchers.IO) {
+                                Net.download(release.url, file, release.size) { p ->
+                                    val step = (p * 100).toInt()
+                                    if (step != lastStep) {
+                                        lastStep = step
+                                        main.post { progress = p }
+                                    }
                                 }
                             }
-                        }
-                        progress = null
-                        if (!ok) {
-                            error = "下载失败，检查网络后重试"
-                            return@launch
-                        }
-                        if (release.md5.isNotEmpty()) {
-                            val real = withContext(Dispatchers.IO) { Net.md5(file) }
-                            if (!real.equals(release.md5, ignoreCase = true)) {
-                                file.delete()
-                                error = "安装包校验不通过，已丢弃"
+                            progress = null
+                            if (!ok) {
+                                error = "下载失败，检查网络后重试"
                                 return@launch
                             }
-                        }
-                        when (SelfUpdater.install(ctx, file)) {
-                            SelfUpdater.InstallResult.STARTED -> error = null
-                            SelfUpdater.InstallResult.NEED_PERMISSION ->
-                                error = "已跳到授权页，打开「安装未知应用」后回来点重试"
-                            SelfUpdater.InstallResult.FAILED -> error = "调起安装失败，检查文件是否完整"
+                            if (release.md5.isNotEmpty()) {
+                                val real = withContext(Dispatchers.IO) { Net.md5(file) }
+                                if (!real.equals(release.md5, ignoreCase = true)) {
+                                    file.delete()
+                                    error = "安装包校验不通过，已丢弃"
+                                    return@launch
+                                }
+                            }
+                            // 到此为止不自动装，按钮变「安装」等用户点
+                            apkReady = file
                         }
                     }
                 }

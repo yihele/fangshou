@@ -85,7 +85,17 @@ object Net {
      * 下载到本地文件，带进度。必须在子线程调用。
      * 先写 .part，成功后改名，避免半截文件被当成完整包。
      */
-    fun download(url: String, dest: File, onProgress: (Float) -> Unit = {}): Boolean {
+    /**
+     * 下载到 dest。expectedSize 是清单里声明的字节数，优先拿它当分母：
+     * 有些 CDN 在重定向后不给 Content-Length（chunked），拿不到总长就算不出百分比，
+     * 进度条会一直停在 0。
+     */
+    fun download(
+        url: String,
+        dest: File,
+        expectedSize: Long = 0L,
+        onProgress: (Float) -> Unit = {}
+    ): Boolean {
         val part = File(dest.absolutePath + ".part")
         var current = url
         try {
@@ -101,7 +111,8 @@ object Net {
                         current = if (loc.startsWith("http", true)) loc
                         else URL(URL(current), loc).toString()
                     } else if (code in 200..299) {
-                        val total = conn.contentLengthLong
+                        val httpLen = conn.contentLengthLong
+                        val total = if (expectedSize > 0) expectedSize else httpLen
                         var done = 0L
                         conn.inputStream.use { input ->
                             FileOutputStream(part).use { os ->
