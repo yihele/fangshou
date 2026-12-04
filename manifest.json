@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 18,
-    "versionName": "0.5.1",
-    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.5.1.apk",
-    "md5": "7b7727ad10090fec5d31f01682f9eccf",
-    "size": 16618546,
-    "notes": "加前台服务保活（常驻通知，降低被系统清理概率）；无障碍被系统关闭时立刻写日志并停脚本，不再假装运行中；设置页加「无障碍设置」「关闭电池优化」入口",
+    "versionCode": 19,
+    "versionName": "0.5.2",
+    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.5.2.apk",
+    "md5": "5ac85eb4a66f428569d60819e99d318e",
+    "size": 16623074,
+    "notes": "壳加保险：脚本异常退出后自动重启（最多2次，人点的停不重启，无障碍没了不重启）；新增智能退一步 ui.smartBack（挽留弹窗点坚持离开、推广页点左上角箭头、其余才用系统返回）；新增 ui.waitLoad 页面防抖等待",
     "force": false
   },
   "projects": [
