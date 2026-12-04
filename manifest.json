@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 9,
-    "versionName": "0.4.2",
-    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.4.2.apk",
-    "md5": "bef1abe09fbe6556211b611aad9e3e69",
-    "size": 16580494,
-    "notes": "修脚本启动闪退：桥接改纯 Rhino 函数不走 java.beans；加 Rhino 自检和 Throwable 兜底",
+    "versionCode": 10,
+    "versionName": "0.4.3",
+    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.4.3.apk",
+    "md5": "d307489a4cfbe6ab70d1d50258b242ad",
+    "size": 16581918,
+    "notes": "启动脚本时自动把目标 App 拉到前台；前台包名改读活动窗口",
     "force": false
   },
   "projects": [
