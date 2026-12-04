@@ -323,8 +323,20 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
                                     return@launch
                                 }
                             }
-                            // 到此为止不自动装，按钮变「安装」等用户点
+                            // 下完并校验通过就直接调起系统安装器，不再让用户多点一下。
+                            // 先记下文件，万一授权没开或调起失败，按钮还能当「安装」重试用
                             apkReady = file
+                            when (SelfUpdater.install(ctx, file)) {
+                                SelfUpdater.InstallResult.STARTED -> {
+                                    apkReady = null
+                                    error = null
+                                    repo.dismissUpdate()
+                                }
+                                SelfUpdater.InstallResult.NEED_PERMISSION ->
+                                    error = "已跳到授权页，打开「安装未知应用」后回来点安装"
+                                SelfUpdater.InstallResult.FAILED ->
+                                    error = "调起安装失败，点下面按钮重试"
+                            }
                         }
                     }
                 }
