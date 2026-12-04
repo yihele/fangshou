@@ -209,6 +209,58 @@ class AutoAccessibilityService : AccessibilityService() {
 
     fun home(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
 
+    /**
+     * 智能退一步。只做一次，做完让调用方自己判断页面到哪了。
+     *
+     * 为什么不能所有页面都按系统返回：
+     *  1. 快手里「别走！精品好书任你挑」那种挽留弹窗是模态层，系统返回对它无效，
+     *     只能点「坚持离开」，点「换一批」会被塞另一本书，越跑越远。
+     *  2. 小说推广落地页（顶部「免 · 看视频免广告」、底部「上滑继续观看视频」）
+     *     按系统返回有时白屏或把整个插入式页面栈搞乱，得点左上角那个箭头。
+     *
+     * 顺序：挽留弹窗 → 落地页左上角箭头 → 页面上方的返回/关闭类按钮 → 系统返回。
+     */
+    fun smartBackOnce(): Boolean {
+        // ① 挽留弹窗
+        val leave = findByText("坚持离开")
+        if (leave != null) {
+            return clickNode(clickableAncestor(leave))
+        }
+
+        // ② 推广落地页：顶部「免」+「看视频免广告」或底部「上滑继续观看视频」
+        val isLanding = findByText("看视频免广告") != null || findByText("上滑继续观看视频") != null
+        val arrow = findTopButton("返回")
+        if (isLanding) {
+            if (arrow != null) return clickNode(clickableAncestor(arrow))
+            return back()
+        }
+
+        // ③ 普通页面：先找自带的返回/关闭按钮，找不到再交给系统
+        val own = arrow
+            ?: findTopButton("关闭")
+            ?: findTopButton("取消")
+        if (own != null) return clickNode(clickableAncestor(own))
+        return back()
+    }
+
+    /**
+     * 在屏幕上半部分找带某个描述或文字的按钮。
+     * 只认上半屏，是因为页面底部的「返回顶部」「关闭推荐」之类的字会把点击带偏。
+     */
+    fun findTopButton(label: String): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
+        val rect = Rect()
+        val topLimit = resources.displayMetrics.heightPixels / 2
+        return collect(root).firstOrNull { node ->
+            node.getBoundsInScreen(rect)
+            if (rect.height() <= 0) return@firstOrNull false
+            if (rect.top > topLimit) return@firstOrNull false
+            val t = node.text?.toString().orEmpty()
+            val d = node.contentDescription?.toString().orEmpty()
+            t.contains(label) || d.contains(label)
+        }
+    }
+
     /** 遍历整棵节点树 */
     private fun collect(root: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
         val queue = ArrayDeque<AccessibilityNodeInfo>()

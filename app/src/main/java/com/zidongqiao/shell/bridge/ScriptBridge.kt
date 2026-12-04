@@ -291,6 +291,24 @@ class ScriptBridge(
         return service()?.back() ?: false
     }
 
+    /**
+     * 智能退一步：挽留弹窗点「坚持离开」、推广落地页点左上角箭头，
+     * 普通页面先找自带返回按钮，最后才用系统返回。只退一步，退完由脚本自己看页面。
+     */
+    fun smartBack(): Boolean {
+        gate()
+        return service()?.smartBackOnce() ?: false
+    }
+
+    /** 等页面稳定。页面刚切完就去读控件树，拿到的多半是残缺的 */
+    fun waitLoad(minMs: Int, maxMs: Int): Boolean {
+        gate()
+        val lo = minMs.coerceIn(0, 30_000)
+        val hi = maxMs.coerceAtLeast(lo).coerceIn(0, 30_000)
+        sleep(if (hi == lo) lo.toLong() else Random.nextLong(lo.toLong(), hi.toLong()).coerceAtLeast(1L))
+        return true
+    }
+
     fun home(): Boolean {
         gate()
         return service()?.home() ?: false

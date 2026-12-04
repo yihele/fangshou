@@ -12,9 +12,12 @@
  *   认任务界面 → 点「450万」那张卡的「领福利」
  *   → 等广告倒计时走完 → 出现「已成功领取」→ 随机停 0~30 秒 → 点关闭
  *   → 弹奖励框 → 随机停 0~5 秒 → 普通框点「领取奖励」，付费框放弃
- *   → 点完可能又开一个新广告，继续等它播完，直到回到任务页
+ *   → 关掉广告后常常再弹一个「继续观看 / 残忍离开」的框，点了又是新广告
+ *   → 一直处理到回到任务页为止
  *
- * 广告是连续的，所以处理广告是个循环，不是一条直线，上限 3 分钟。
+ * 广告是连续的，所以处理广告是个循环，不是一条直线。
+ * 这个循环不按「总共跑了几分钟」掐断（那样会把正常的广告链误杀），
+ * 而是按「连续多久什么都认不出来」判断是不是真卡住了。
  */
 
 // ---------------- 抄屏幕 ----------------
@@ -47,8 +50,22 @@ function snap() {
         giveUpX: -1,        // 「放弃奖励」坐标
         giveUpY: -1,
         cvX: -1,            // 右上角 close_view 坐标
-        cvY: -1
+        cvY: -1,
+        cont: false,        // 有「继续观看」这类按钮（点了就是再来一个广告）
+        contText: "",
+        contX: -1,
+        contY: -1,
+        leave: false,       // 有「残忍离开」这类按钮（点了就退出广告）
+        leaveText: "",
+        leaveX: -1,
+        leaveY: -1
     };
+
+    // 「继续看」类：点了会再播一个广告，能多拿金币
+    var CONT = ["继续观看", "继续看", "再看一个", "看视频再得", "再看视频"];
+    // 「离开」类：不看了，直接把弹窗关掉
+    var LEAVE = ["残忍离开", "狠心离开", "坚持退出", "直接领取", "立即领取",
+        "我知道了", "以后再说", "暂不观看", "放弃"];
 
     for (var i = 0; i < arr.length; i++) {
         var n = arr[i];
@@ -98,6 +115,32 @@ function snap() {
         if (t.indexOf("close_view") >= 0) {
             s.cvX = cx;
             s.cvY = cy;
+        }
+
+        // 继续观看类。奖励框上的字不参与，免得把「领取」当成「继续看」
+        var j;
+        if (!s.cont) {
+            for (j = 0; j < CONT.length; j++) {
+                if (t.indexOf(CONT[j]) >= 0) {
+                    s.cont = true;
+                    s.contText = CONT[j];
+                    s.contX = cx;
+                    s.contY = cy;
+                    break;
+                }
+            }
+        }
+        // 离开类。「放弃奖励」是奖励框自己的按钮，已经单独认过，这里排除掉
+        if (!s.leave && t.indexOf("放弃奖励") < 0) {
+            for (j = 0; j < LEAVE.length; j++) {
+                if (t.indexOf(LEAVE[j]) >= 0) {
+                    s.leave = true;
+                    s.leaveText = LEAVE[j];
+                    s.leaveX = cx;
+                    s.leaveY = cy;
+                    break;
+                }
+            }
         }
     }
 
@@ -167,117 +210,129 @@ function clickOneByTexts(spec, arr) {
 }
 
 /**
- * 点开落地页之后：等加载 → 随机 1~5 次向上滑 → 按返回退回广告页。
+ * 点开落地页之后：等加载 → 随机 1~3 次向上滑 → 智能退出，退回广告页。
+ *
+ * 这一段原来最容易把脚本带沟里：
+ *  · 快手里这类「免费阅读 / 看视频免广告」页面，系统返回经常无效或者白屏，
+ *    顶上那个箭头才管用；有的还会弹「别走！精品好书任你挑」的挽留框，
+ *    只能点「坚持离开」。
+ *  · 页面刚跳转就去读控件树，拿到的是半截的，读出来的东西全是错。
+ * 所以每一步之间都要 waitLoad，退出统一交给 ui.smartBack()，由壳判断该点哪儿。
  */
 function browseOpened() {
     toast("页面加载中");
-    ui.log("点开了，先等 3 秒加载");
-    ui.sleep(3000);
+    ui.log("点开了，等页面稳定");
+    ui.waitLoad(1500, 2500);
 
-    var times = ui.rand(1, 6);   // 1~5 次
-    toast("开始浏览，向上滑 " + times + " 次");
+    var times = ui.rand(1, 4);   // 1~3 次，不无限滑
+    toast("浏览：向上滑 " + times + " 次");
     ui.log("随机向上滑 " + times + " 次");
     for (var i = 0; i < times; i++) {
-        if (!ui.ready()) break;
+        if (!ui.ready()) return false;
         var s = snap();
-        if (s.taskPage || s.counting || s.earned || s.claim) break;
+        if (s.taskPage || s.counting || s.earned || s.claim) return true;
+        // 冒挽留框就别滑了，先退出去
+        if (ui.exists("坚持离开")) break;
         ui.swipeUp();
-        toast("上滑 " + (i + 1) + "/" + times);
-        ui.sleep(ui.rand(1500, 3000));
+        ui.waitLoad(1200, 2500);
     }
 
-    ui.sleep(ui.rand(1500, 3000));
-
-    toast("退回广告页");
+    // 退出：最多试 3 次，每次退完都看一眼是不是已经回到广告页
     for (var k = 0; k < 3; k++) {
+        if (!ui.ready()) return false;
         var s2 = snap();
-        if (s2.taskPage || s2.counting || s2.earned || s2.claim) break;
-        ui.back();
-        ui.sleep(1200);
+        if (s2.taskPage || s2.counting || s2.earned || s2.claim) {
+            ui.log("已退回广告页");
+            return true;
+        }
+        toast("退出浏览页 " + (k + 1) + "/3");
+        ui.log("退出浏览页，第 " + (k + 1) + " 次");
+        ui.smartBack();
+        ui.waitLoad(1200, 2000);
     }
+
+    var s3 = snap();
+    return !!(s3.taskPage || s3.counting || s3.earned || s3.claim);
+}
+
+/**
+ * 回不到任务页时找路。顺序是有讲究的：
+ * 先找弹窗上的按钮点（那才是真正挡住路的层），弹窗认不出来才按返回，
+ * 而且按返回之前要先确认前台还在快手 —— 否则返回退掉的是快手自己，越退越远。
+ */
+function recoverToTask(tag) {
+    for (var i = 0; i < 3; i++) {
+        var s = snap();
+        if (s.taskPage) return true;
+
+        if (s.leave) {
+            ui.log(tag + "：点「" + s.leaveText + "」关弹窗");
+            ui.tap(s.leaveX, s.leaveY);
+            ui.sleep(2000);
+            continue;
+        }
+        if (s.cont) {
+            ui.log(tag + "：点「" + s.contText + "」");
+            ui.tap(s.contX, s.contY);
+            ui.sleep(2000);
+            continue;
+        }
+
+        var pkg = ui.pkg() || "";
+        if (pkg.indexOf("kuaishou") < 0 && pkg.indexOf("gifmaker") < 0) {
+            ui.log(tag + "：前台已经不是快手了（" + (pkg || "读不到") + "），不按返回");
+            return false;
+        }
+        ui.log(tag + "：智能退一步");
+        ui.smartBack();
+        ui.waitLoad(1000, 1800);
+    }
+    return snap().taskPage;
 }
 
 /**
  * 把这一波广告处理干净，回到任务页才算成功。
  *
- * 快手的广告是连续的：关掉一个、领完奖励，可能立刻又开一个。
- * 所以这里是个循环，不是一次性流程——
- * 每一圈先抄一份清单，问「现在是任务页吗」，不在就按当前状态处理一档，然后转回圈头。
- * 点完领取奖励不判失败，直接转回去；如果又开了新广告，下一圈会接着等它播完。
- * 整个循环最多跑 3 分钟，防止广告无限套下去。
+ * 循环不按总时长掐断：正常一轮里光「点开落地页→等加载→上滑 1~5 次→退回」
+ * 就要二三十秒，加上广告本身和随机停留，很容易超过三分钟，按总时长算会把正常的链误杀。
+ * 现在改成按「连续多久什么都认不出来」判断卡死，只要有状态在推进就继续跑。
+ * 另外还有两道保险：单条广告链最多 8 分钟；「继续观看」最多点 5 次，防止弹窗套娃套不完。
  */
 function settleAds() {
-    var budget = 180000;   // 3 分钟
-    var spent = 0;
+    var idleMs = 0;         // 连续认不出任何状态的时间
+    var spentMs = 0;        // 总耗时，只做最后兜底
+    var contCount = 0;      // 这条链上点了多少次「继续观看」
+    var stayed = false;     // 金币到账后是否已经做过随机停留
+    var closeTries = 0;     // 关广告点了几次
     var tick = 0;
 
-    while (spent < budget) {
+    while (true) {
         if (!ui.ready()) return false;
+        // 兜底：再怎么写都不该超过 8 分钟，超过就是有东西在循环套娃
+        if (spentMs > 480000) {
+            ui.log("这条广告链跑了 8 分钟还没结束，先放手");
+            return snap().taskPage;
+        }
 
         var s = snap();
         if (s.taskPage) return true;
 
         // 1. 还在倒计时
         if (s.counting) {
+            idleMs = 0;
             if (tick % 3 === 0) {
                 if (s.left >= 0) toast("等待广告 " + s.left + "s");
                 else toast("等待广告");
             }
             tick++;
             ui.sleep(1000);
-            spent += 1000;
+            spentMs += 1000;
             continue;
         }
 
-        // 2. 金币到账、奖励框还没出来：随机停 0~30 秒，再点关闭
-        if (s.earned && !s.claim) {
-            var stopSec = ui.rand(0, 31);
-            toast("金币已到账，停留 " + stopSec + " 秒");
-            ui.log("金币已到账，随机停 " + stopSec + " 秒再关广告");
-            var back = false;
-            for (var i = 0; i < stopSec; i++) {
-                if (!ui.ready()) break;
-                // 每 3 秒才抄一次，停留期间不用盯那么紧
-                if (i > 0 && i % 3 === 0) {
-                    if (snap().taskPage) { back = true; break; }
-                    toast("停留中，还剩 " + (stopSec - i) + " 秒");
-                }
-                ui.sleep(1000);
-                spent += 1000;
-            }
-            if (back) return true;
-
-            var s2 = snap();
-            if (s2.taskPage) return true;
-
-            // 配了「点击文本」就点开一个看看，看完滑几下再退回来
-            var spec = ui.param("clickTexts", "");
-            if (spec) {
-                var raw;
-                try { raw = JSON.parse(ui.screen()); } catch (e) { raw = []; }
-                if (clickOneByTexts(spec, raw) != null) {
-                    browseOpened();
-                    spent += 9000;
-                    if (snap().taskPage) return true;
-                } else {
-                    ui.log("「点击文本」里没有能匹配上的，直接关广告");
-                }
-            }
-
-            toast("关闭广告");
-            if (s2.adCloseX > 0) {
-                ui.log("点关闭 (" + Math.round(s2.adCloseX) + "," + Math.round(s2.adCloseY) + ")");
-                ui.tap(s2.adCloseX, s2.adCloseY);
-            } else {
-                ui.log("没拿到关闭图标的位置");
-            }
-            ui.sleep(2500);
-            spent += 2500;
-            continue;
-        }
-
-        // 3. 奖励框：随机等 0~5 秒再动手
+        // 2. 奖励框：随机等 0~5 秒再动手
         if (s.claim) {
+            idleMs = 0;
             var gapSec = ui.rand(0, 6);
             if (s.paid) {
                 toast("付费奖励框，等 " + gapSec + " 秒");
@@ -287,7 +342,7 @@ function settleAds() {
                 ui.log("奖励框出来了，等 " + gapSec + " 秒再点领取奖励");
             }
             ui.sleep(gapSec * 1000);
-            spent += gapSec * 1000;
+            spentMs += gapSec * 1000;
 
             var s3 = snap();
             if (s3.taskPage) return true;
@@ -313,18 +368,114 @@ function settleAds() {
                 ui.log("没拿到领取奖励的位置");
             }
             ui.sleep(2500);
-            spent += 2500;
-            // 关键：点完回圈头。又开了新广告就走上面的倒计时分支继续等
+            spentMs += 2500;
             continue;
         }
 
-        // 4. 什么都没认出来，多半正在切页面或新广告还没加载出来
-        ui.sleep(1500);
-        spent += 1500;
-    }
+        // 3. 关了广告之后弹出来的框：里面一定有「继续观看」或「残忍离开」这类按钮。
+        // 这一步就是原来漏掉的地方 —— 认不出来，就只能空转，最后被计时器误判成卡死。
+        if (s.cont || s.leave) {
+            idleMs = 0;
+            if (s.cont && contCount < 5) {
+                contCount++;
+                toast("点了继续观看，等新广告 " + contCount + "/5");
+                ui.log("弹窗：点「" + s.contText + "」，第 " + contCount + " 次，后面是新广告");
+                ui.tap(s.contX, s.contY);
+                stayed = false;   // 新广告会重新出「已成功领取」，停留要重新算
+                ui.sleep(2500);
+                spentMs += 2500;
+                continue;
+            }
+            if (s.leave) {
+                toast("关掉弹窗");
+                ui.log("弹窗：点「" + s.leaveText + "」退出这批广告");
+                ui.tap(s.leaveX, s.leaveY);
+                ui.sleep(2000);
+                spentMs += 2000;
+                continue;
+            }
+            // 有「继续观看」但已经点了 5 次：不再套娃，找别的路
+            ui.log("弹窗：继续观看已点 5 次，不再往下套");
+            return false;
+        }
 
-    ui.log("3 分钟内没回到任务页");
-    return snap().taskPage;
+        // 4. 金币到账、奖励框和弹窗都还没有
+        if (s.earned) {
+            idleMs = 0;
+
+            if (!stayed) {
+                stayed = true;
+                var stopSec = ui.rand(0, 31);
+                toast("金币已到账，停留 " + stopSec + " 秒");
+                ui.log("金币到账，随机停 " + stopSec + " 秒再关广告");
+                for (var i = 0; i < stopSec; i++) {
+                    if (!ui.ready()) return false;
+                    if (i > 0 && i % 3 === 0) {
+                        var sw = snap();
+                        if (sw.taskPage) return true;
+                        // 冒出奖励框或弹窗就别再闷头停了，直接回去处理
+                        if (sw.claim || sw.cont || sw.leave) break;
+                        toast("停留中，还剩 " + (stopSec - i) + " 秒");
+                    }
+                    ui.sleep(1000);
+                    spentMs += 1000;
+                }
+                continue;
+            }
+
+            // 停过了，配了「点击文本」就先点开一个看看，看完滑几下再退回来
+            var spec = ui.param("clickTexts", "");
+            if (spec && closeTries === 0) {
+                var raw;
+                try { raw = JSON.parse(ui.screen()); } catch (e) { raw = []; }
+                if (clickOneByTexts(spec, raw) != null) {
+                    browseOpened();
+                    spentMs += 9000;
+                    if (snap().taskPage) return true;
+                } else {
+                    ui.log("「点击文本」里没有能匹配上的，直接关广告");
+                }
+            }
+
+            if (closeTries >= 3) {
+                ui.log("关广告点了 3 次还没关掉，不再硬点");
+                ui.back();
+                ui.sleep(1500);
+                return snap().taskPage;
+            }
+            closeTries++;
+            toast("关闭广告");
+            if (s.adCloseX > 0) {
+                ui.log("点关闭 (" + Math.round(s.adCloseX) + "," + Math.round(s.adCloseY) + ")");
+                ui.tap(s.adCloseX, s.adCloseY);
+            } else {
+                ui.log("没拿到关闭图标的位置");
+            }
+            stayed = false;
+            ui.sleep(2500);
+            spentMs += 2500;
+            continue;
+        }
+
+        // 5. 什么都没认出来：可能在切页面、新广告还在加载，先等等
+        idleMs += 1500;
+        toast("没认出界面，等 " + Math.round(idleMs / 1000) + " 秒");
+        ui.sleep(1500);
+        spentMs += 1500;
+
+        if (idleMs >= 30000) {
+            ui.log("连续 30 秒认不出任何界面，先试关掉再看");
+            var s4 = snap();
+            if (s4.leave) {
+                ui.tap(s4.leaveX, s4.leaveY);
+                ui.sleep(2000);
+            } else if (s4.cvX >= 0) {
+                ui.tap(s4.cvX, s4.cvY);
+                ui.sleep(2000);
+            }
+            return snap().taskPage;
+        }
+    }
 }
 
 function run() {
@@ -378,17 +529,12 @@ function run() {
             break;
         }
 
-        // 每轮先确认还站在任务界面，被弹走就往回退。
+        // 每轮先确认还站在任务界面，被弹走就往回找。
         // 退不回来也只算一次失败，不在这里把脚本停掉
         if (!isTaskPage()) {
             miss++;
-            ui.log("第 " + n + " 轮：开场不在任务界面，按返回找（连续 " + miss + " 次）");
-            for (var m = 0; m < 3; m++) {
-                if (isTaskPage()) break;
-                ui.back();
-                ui.sleep(1500);
-            }
-            if (!isTaskPage()) {
+            ui.log("第 " + n + " 轮：开场不在任务界面，找路（连续 " + miss + " 次）");
+            if (!recoverToTask("第 " + n + " 轮开场")) {
                 if (miss >= 3) {
                     ui.log("连续 3 轮开场就回不到任务界面，脚本停止");
                     break;
@@ -419,14 +565,9 @@ function run() {
         ui.sleep(ui.rand(2000, 3000));
 
         if (!settleAds()) {
-            // 广告没处理干净，先按返回找路，别急着把整个脚本停掉
-            ui.log("第 " + n + " 轮：没回到任务界面，按返回找路");
-            for (var k = 0; k < 3; k++) {
-                if (isTaskPage()) break;
-                ui.back();
-                ui.sleep(1500);
-            }
-            if (!isTaskPage()) {
+            // 广告没处理干净，先找路，别急着把整个脚本停掉
+            ui.log("第 " + n + " 轮：广告没处理完，开始找任务页");
+            if (!recoverToTask("第 " + n + " 轮收尾")) {
                 miss++;
                 ui.log("第 " + n + " 轮：还是回不到任务界面，跳过这一轮（连续 " + miss + " 次）");
                 if (miss >= 3) {
