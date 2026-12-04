@@ -1,0 +1,45 @@
+{
+  "shell": {
+    "versionCode": 2,
+    "versionName": "0.2.0",
+    "url": "",
+    "md5": "",
+    "size": 0,
+    "notes": "1. 项目列表改为云端清单，可无限添加\n2. 新增项目详情页，参数可按项目配置\n3. 新增壳在线更新",
+    "force": false
+  },
+  "projects": [
+    {
+      "id": "kuaishou",
+      "name": "快手极速版 · 看广告",
+      "badge": "快手",
+      "pkg": "com.kuaishou.nebula",
+      "desc": "自动翻宝箱、关广告、循环下一轮",
+      "accent": "#3DDC97",
+      "quota": 120,
+      "enabled": true,
+      "params": [
+        { "key": "rounds", "label": "每日轮数", "type": "number", "value": "120", "hint": "达到上限自动停止" },
+        { "key": "interval", "label": "轮间隔（秒）", "type": "number", "value": "6" },
+        { "key": "closeAd", "label": "自动关广告", "type": "switch", "value": "true", "hint": "跳过可关闭的插屏广告" },
+        { "key": "watchOnly", "label": "只看广告任务", "type": "switch", "value": "false" }
+      ],
+      "script": { "ver": 1, "url": "", "md5": "", "sig": "" }
+    },
+    {
+      "id": "douyin",
+      "name": "抖音 · 任务中心",
+      "badge": "抖音",
+      "pkg": "com.ss.android.ugc.aweme",
+      "desc": "任务中心翻宝箱，看完广告继续下一轮",
+      "accent": "#7C8CF8",
+      "quota": 80,
+      "enabled": true,
+      "params": [
+        { "key": "rounds", "label": "每日轮数", "type": "number", "value": "80" },
+        { "key": "interval", "label": "轮间隔（秒）", "type": "number", "value": "8" }
+      ],
+      "script": { "ver": 1, "url": "", "md5": "", "sig": "" }
+    }
+  ]
+}
