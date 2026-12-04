@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 8,
+    "versionCode": 9,
     "versionName": "0.4.2",
     "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.4.2.apk",
-    "md5": "cd9230cbac84d5590a23a37920ae1514",
-    "size": 16575890,
-    "notes": "快手主版/极速版合并为一个项目；项目支持多包名；内置快手脚本改为认任务界面+锚点定位",
+    "md5": "bef1abe09fbe6556211b611aad9e3e69",
+    "size": 16580494,
+    "notes": "修脚本启动闪退：桥接改纯 Rhino 函数不走 java.beans；加 Rhino 自检和 Throwable 兜底",
     "force": false
   },
   "projects": [
