@@ -104,6 +104,9 @@ object Net {
                 var conn: HttpURLConnection? = null
                 try {
                     conn = open(current, 60000)
+                    // 下载时读超时收紧到 20 秒：数据其实收完了但服务器不关连接时，
+                    // 不让脚本干等一分钟。慢速网络 20 秒也足够读到下一块
+                    conn.readTimeout = 20000
                     val code = conn.responseCode
                     if (code in 300..399) {
                         val loc = conn.getHeaderField("Location")
@@ -118,11 +121,22 @@ object Net {
                             FileOutputStream(part).use { os ->
                                 val buf = ByteArray(64 * 1024)
                                 while (true) {
-                                    val n = input.read(buf)
+                                    // 读超时说明连接还挂着但没数据了，按收完处理。
+                                    // 文件到底完不完整由后面的 md5 校验兜底
+                                    val n = try {
+                                        input.read(buf)
+                                    } catch (e: java.net.SocketTimeoutException) {
+                                        -1
+                                    }
                                     if (n <= 0) break
                                     os.write(buf, 0, n)
                                     done += n
-                                    if (total > 0) onProgress((done.toFloat() / total).coerceIn(0f, 1f))
+                                    if (total > 0) {
+                                        onProgress((done.toFloat() / total).coerceIn(0f, 1f))
+                                        // 收满就收工，不等服务器关连接。
+                                        // 清单里的 size 是发版时按实际字节写进去的，可信
+                                        if (done >= total) break
+                                    }
                                 }
                             }
                         }
