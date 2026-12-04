@@ -47,9 +47,9 @@
         }
       ],
       "script": {
-        "ver": 3,
-        "url": "https://gitee.com/yihele/fangshou/raw/dist/scripts/kuaishou-3.zip",
-        "md5": "cde00207ae4e7af423d8ee262e567f33",
+        "ver": 5,
+        "url": "https://gitee.com/yihele/fangshou/raw/dist/scripts/kuaishou-5.zip",
+        "md5": "cad7f22a857829491e74372cf303dbe2",
         "sig": ""
       }
     },
