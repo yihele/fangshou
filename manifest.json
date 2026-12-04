@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 5,
-    "versionName": "0.3.2",
-    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.3.2.apk",
-    "md5": "3c66c80dba3d2f1ac68a7dd2be63bc3d",
-    "size": 16519854,
-    "notes": "返回键分级：子页回主界面，主界面连按两次才退出；修脚本状态文案重复",
+    "versionCode": 6,
+    "versionName": "0.4.0",
+    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.4.0.apk",
+    "md5": "c28dbcd9b3bbc03e24dfcddf482c1d14",
+    "size": 16571114,
+    "notes": "悬浮工具条合并；准星取点写脚本（反查控件/锚点定位/步骤列表/一键生成）；脚本包云更新",
     "force": false
   },
   "projects": [
