@@ -17,11 +17,15 @@ import org.mozilla.javascript.Context as RhinoContext
 /**
  * 脚本运行时。用 Rhino 解释执行 JS，一个项目一条线程，互不干扰。
  *
- * 几个必须知道的约束：
- *  1. Android 上没有 JIT 编译条件，Rhino 只能跑解释模式（optimizationLevel = -1），
- *     速度大约是桌面的三分之一，对操作手机的节奏完全够用。
+ * 三个必须知道的约束：
+ *  1. Android 上没有 JIT 编译条件，Rhino 只能跑解释模式（optimizationLevel = -1）。
  *  2. 解释模式仍然支持指令计数回调，靠它才能停住脚本里的死循环。
  *  3. Context 不能跨线程复用，每条脚本线程自己 enter / exit。
+ *
+ * 桥接刻意不用 Context.javaToJS 注入 Java 对象。
+ * 那条路会走 Rhino 的 NativeJavaObject → BeanProperties，而 BeanProperties 依赖
+ * java.beans，Android 没有这个包，一碰就是 NoClassDefFoundError，直接崩进程。
+ * 所以所有能力都用 BaseFunction 手搓成纯 Rhino 函数，一个 Java 反射都不走。
  */
 class JsEngine(
     private val appContext: Context,
@@ -71,10 +75,19 @@ class JsEngine(
             stopSelf = { stop(projectId) }
         )
 
-        val holder = arrayOfNulls<Run>(1)
         val thread = Thread({
             try {
+                // 先验一下 Rhino 在这台机器上到底能不能起来。
+                // 起不来就写日志收工，别让 Error 一路逃到进程层把 App 带走。
+                val smoke = smokeTest()
+                if (smoke != null) {
+                    log("ERR", projectId, "Rhino 自检失败：" + smoke)
+                    return@Thread
+                }
                 execute(projectId, code, bridge, main.absolutePath)
+            } catch (t: Throwable) {
+                // 连 Error 一起兜。脚本里任何东西炸掉都不能把整个 App 带走。
+                log("ERR", projectId, "脚本线程异常逃逸：" + describe(t))
             } finally {
                 runs.remove(projectId)
                 _running.value = _running.value - projectId
@@ -83,11 +96,16 @@ class JsEngine(
         }, "js-$projectId")
 
         val run = Run(thread)
-        holder[0] = run
         runs[projectId] = run
         _running.value = _running.value + projectId
         log("OK", projectId, "脚本已启动")
-        thread.start()
+        try {
+            thread.start()
+        } catch (t: Throwable) {
+            runs.remove(projectId)
+            _running.value = _running.value - projectId
+            log("ERR", projectId, "线程起不来：" + describe(t))
+        }
     }
 
     override fun stop(projectId: String) {
@@ -105,6 +123,27 @@ class JsEngine(
 
     // ---------------- 执行 ----------------
 
+    /**
+     * Rhino 冒烟测试：起一个最小上下文，算个 1+1。
+     * 返回 null 表示正常，返回字符串就是失败原因。
+     * 在 Android 上最常炸的是缺 java.beans（BeanProperties 用到），
+     * 以及优化器相关类在解释模式下的初始化问题。
+     */
+    private fun smokeTest(): String? {
+        return try {
+            val f = object : ContextFactory() {}
+            val r = f.call { cx ->
+                cx.optimizationLevel = -1
+                cx.languageVersion = RhinoContext.VERSION_ES6
+                val scope = cx.initStandardObjects()
+                RhinoContext.toString(cx.evaluateString(scope, "1+1", "smoke", 1, null))
+            }
+            if (r == "2") null else "返回了 $r，不是 2"
+        } catch (t: Throwable) {
+            describe(t)
+        }
+    }
+
     private fun execute(projectId: String, code: String, bridge: ScriptBridge, name: String) {
         val factory = StopAwareFactory(runs[projectId])
         try {
@@ -116,8 +155,8 @@ class JsEngine(
 
                 val scope = cx.initStandardObjects()
                 installConsole(cx, scope, projectId)
-                ScriptableObject.putProperty(scope, "__b", RhinoContext.javaToJS(bridge, scope))
-                cx.evaluateString(scope, BRIDGE_SHIM, "bridge-shim", 1, null)
+                installUi(cx, scope, bridge)
+                cx.evaluateString(scope, SHIM, "shim", 1, null)
                 cx.evaluateString(scope, code, name, 1, null)
 
                 // 顶层跑完后，如果脚本定义了 run()，再调用一次
@@ -131,15 +170,30 @@ class JsEngine(
             log("WARN", projectId, "脚本已停止")
         } catch (e: InterruptedException) {
             log("WARN", projectId, "脚本被中断")
-        } catch (e: Exception) {
-            val cause = e.cause
-            if (cause is ScriptStop || e is ScriptStop) {
+        } catch (t: Throwable) {
+            if (t is ScriptStop || t.cause is ScriptStop) {
                 log("WARN", projectId, "脚本已停止")
             } else {
-                log("ERR", projectId, "脚本异常：${e.javaClass.simpleName}: ${e.message}")
+                log("ERR", projectId, "脚本异常：" + describe(t))
             }
         }
     }
+
+    /** 把 throwable 连同最内层原因写清楚，崩了就靠这条日志定位 */
+    private fun describe(t: Throwable): String {
+        val sb = StringBuilder()
+        var cur: Throwable? = t
+        var depth = 0
+        while (cur != null && depth < 4) {
+            if (depth > 0) sb.append(" ← ")
+            sb.append(cur.javaClass.simpleName).append(": ").append(cur.message ?: "无消息")
+            cur = cur.cause
+            depth++
+        }
+        return sb.toString()
+    }
+
+    // ---------------- 注入 ----------------
 
     private fun installConsole(cx: RhinoContext, scope: Scriptable, projectId: String) {
         val console = cx.newObject(scope)
@@ -161,58 +215,72 @@ class JsEngine(
     }
 
     /**
-     * 把 Kotlin 桥接对象包成 JS 里好用的 `ui`。
-     * 包装的目的只有一个：把可变参数转成真数组，Rhino 调 Java 可变参数不稳。
+     * 把桥接能力挂成一个纯 Rhino 对象 `ui`。
+     * 每个方法都是 BaseFunction，参数从 args 里按位置取，走不到任何 Java 反射。
      */
-    private companion object {
-        val BRIDGE_SHIM = """
-            var ui = {
-              click: function () {
-                var a = [];
-                for (var i = 0; i < arguments.length; i++) a.push(String(arguments[i]));
-                return __b.clickOf(a);
-              },
-              exists: function () {
-                var a = [];
-                for (var i = 0; i < arguments.length; i++) a.push(String(arguments[i]));
-                return __b.existsOf(a);
-              },
-              clickId: function (id) { return __b.clickId(String(id)); },
-              clickNear: function (anchor, target) {
-                return __b.clickNear(String(anchor), String(target));
-              },
-              nodes: function () {
-                var a = [];
-                for (var i = 0; i < arguments.length; i++) a.push(String(arguments[i]));
-                return JSON.parse(__b.nodesOf(a));
-              },
-              tapRect: function (x1, y1, x2, y2) {
-                return __b.tapRect(Number(x1), Number(y1), Number(x2), Number(y2));
-              },
-              tap: function (x, y) { return __b.tap(Number(x), Number(y)); },
-              swipe: function (a, b, c, d, e) {
-                return __b.swipe(Number(a), Number(b), Number(c), Number(d), Number(e || 320));
-              },
-              swipeUp: function () { return __b.swipeUp(); },
-              swipeDown: function () { return __b.swipeDown(); },
-              back: function () { return __b.back(); },
-              home: function () { return __b.home(); },
-              sleep: function (ms) { __b.sleep(Number(ms)); },
-              rand: function (a, b) { return __b.rand(Number(a), Number(b)); },
-              param: function (k, d) {
-                return __b.param(String(k), d === undefined || d === null ? '' : String(d));
-              },
-              params: function () { return JSON.parse(__b.paramsJson()); },
-              log: function (m) { __b.log(String(m)); },
-              width: function () { return __b.screenWidth(); },
-              height: function () { return __b.screenHeight(); },
-              pkg: function () { return __b.foregroundPackage(); },
-              ready: function () { return __b.ready(); },
-              stop: function () { __b.stop(); }
-            };
-            var log = function (m) { ui.log(m); };
-            var sleep = function (ms) { ui.sleep(ms); };
-        """.trimIndent()
+    private fun installUi(cx: RhinoContext, scope: Scriptable, b: ScriptBridge) {
+        val ui = cx.newObject(scope)
+
+        fun def(name: String, body: (Array<Any>) -> Any?) {
+            ScriptableObject.putProperty(ui, name, object : BaseFunction() {
+                override fun call(
+                    cx: RhinoContext,
+                    scope: Scriptable,
+                    thisObj: Scriptable,
+                    args: Array<Any>
+                ): Any? = body(args)
+
+                override fun getFunctionName(): String = name
+                override fun getArity(): Int = 0
+            })
+        }
+
+        fun s(a: Array<Any>, i: Int): String =
+            if (i < a.size) RhinoContext.toString(a[i]) else ""
+
+        fun d(a: Array<Any>, i: Int, def: Double): Double =
+            if (i < a.size) RhinoContext.toNumber(a[i]) else def
+
+        // ---- 查找与点击 ----
+        def("click") { a -> b.clickOf((0 until a.size).map { s(a, it) }.toTypedArray()) }
+        def("exists") { a -> b.existsOf((0 until a.size).map { s(a, it) }.toTypedArray()) }
+        def("clickId") { a -> b.clickId(s(a, 0)) }
+        def("clickNear") { a -> b.clickNear(s(a, 0), s(a, 1)) }
+        def("nodes") { a -> b.nodesOf((0 until a.size).map { s(a, it) }.toTypedArray()) }
+        def("tap") { a -> b.tap(d(a, 0, 0.0).toFloat(), d(a, 1, 0.0).toFloat()) }
+        def("tapRect") { a ->
+            b.tapRect(
+                d(a, 0, 0.0).toInt(), d(a, 1, 0.0).toInt(),
+                d(a, 2, 0.0).toInt(), d(a, 3, 0.0).toInt()
+            )
+        }
+
+        // ---- 手势 ----
+        def("swipe") { a ->
+            b.swipe(
+                d(a, 0, 0.5).toFloat(), d(a, 1, 0.7).toFloat(),
+                d(a, 2, 0.5).toFloat(), d(a, 3, 0.3).toFloat(),
+                d(a, 4, 320.0).toInt()
+            )
+        }
+        def("swipeUp") { b.swipeUp() }
+        def("swipeDown") { b.swipeDown() }
+        def("back") { b.back() }
+        def("home") { b.home() }
+
+        // ---- 工具 ----
+        def("sleep") { a -> b.sleep(d(a, 0, 0.0).toLong()); null }
+        def("rand") { a -> b.rand(d(a, 0, 0.0).toInt(), d(a, 1, 0.0).toInt()) }
+        def("param") { a -> b.param(s(a, 0), s(a, 1)) }
+        def("params") { a -> b.paramsJson() }
+        def("log") { a -> b.log(a.joinToString(" ") { RhinoContext.toString(it) }); null }
+        def("width") { b.screenWidth() }
+        def("height") { b.screenHeight() }
+        def("pkg") { b.foregroundPackage() }
+        def("ready") { b.ready() }
+        def("stop") { b.stop(); null }
+
+        ScriptableObject.putProperty(scope, "ui", ui)
     }
 
     /**
@@ -225,5 +293,13 @@ class JsEngine(
                 throw ScriptStop()
             }
         }
+    }
+
+    private companion object {
+        /** 只留两个全局简写，其余全部挂在 ui 上 */
+        val SHIM = """
+            var log = function (m) { ui.log(String(m)); };
+            var sleep = function (ms) { ui.sleep(ms); };
+        """.trimIndent()
     }
 }
