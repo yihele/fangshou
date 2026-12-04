@@ -1,7 +1,7 @@
 # 放手（fangshou）AI 交接文档
 
 > 给下一个接手的人或 AI 看的。看完这份就不用再翻历史对话。
-> 最后更新：2026-12-05，对应壳 0.5.4 / 脚本 kuaishou v21。
+> 最后更新：2026-12-05，对应壳 0.5.4 / 脚本 kuaishou v22。
 
 ---
 
@@ -32,8 +32,8 @@ Kotlin 原生壳「放手」（包名 `com.zidongqiao.shell`）已定型：壳�
 | 壳版本 | 0.5.4 / versionCode 21 / 16626106 字节 / md5 `c3bd055913c08add24a862a8f0e57030` |
 | 壳固定直链 | `https://gitee.com/yihele/fangshou/releases/download/latest/fangshou.apk` |
 | Shell Release | id `1408712`，tag `latest`，附件名固定 `fangshou.apk`（每次发版替换） |
-| 脚本 | kuaishou v21 / md5 `bf66b4a7a0f02022763663486ee72b25` / 10038 字节 |
-| 脚本地址 | `https://gitee.com/yihele/fangshou/raw/dist/scripts/kuaishou-21.zip` |
+| 脚本 | kuaishou v22 / md5 `95162ac97832c159ff179ae8cc5208fc` / 10856 字节 |
+| 脚本地址 | `https://gitee.com/yihele/fangshou/raw/dist/scripts/kuaishou-22.zip` |
 | 仓库 | `https://gitee.com/yihele/fangshou`，`main` 源码 / `dist` 分发 / `dump` 控件树 |
 | 令牌 | 只放 `local.properties` 的 `gitee.token=`，已 gitignore，**不进仓库、不进脚本** |
 | 清单 API | `GET https://gitee.com/api/v5/repos/yihele/fangshou/contents/manifest.json?ref=dist&access_token=<token>` |
@@ -160,7 +160,9 @@ AI交接文档.md                      本文件
 - `isBtnText()`：必须关键词开头、≤10 字、无标点、不含「点击」「上滑」、控件高 ≤220。**这是被坑出来的**：广告卡说明文「这部剧有毒。五分钟入迷。点击继续观…」曾被当成「继续观看」按钮点，坐标正压「免费阅读」，直接误入小说页
 - 落地页识别：`阅读原文` / `目录·共` / `第N章` / `看视频免广告` / `上滑继续观看视频`，最多往外退 8 次
 - 上滑浏览落地页 3~8 次，每次滑完等 5~10 秒
-- 所有返回动作统一 `backStep()` = 退一步 + 等 3~5 秒
+- 所有返回动作统一 `backStep()` = **退之前先判页面**（已在任务页/首页就一步不退）+ 退一步 + 等 3~5 秒 + **退之后再审一次**（到任务页/首页立即停手）。只看间隔不看页面，会一路把任务页退穿到推荐首页
+- 直播间单独一档（v22）：`snap()` 识别 `热卖推荐榜 / 直播回放 / 说点什么 / 去抢购`（命中 2 个以上），最多退 4 次；直播间里**绝不点「点击文本」**，那里的「去抢购」会命中关键词，点进去就出不来
+- 首页识别：底部页签 `精选/同城/发布/消息/我` 命中 2 个以上 → 判定已退过头，立即停手、本轮收工，不再按返回
 - `clickTexts` 的点击（v21 定型，v20 及以前都有 bug）：
   - 时机：金币一到账就开始找，最多扫 **3 次**（每次间隔 1~2 秒），因为卡片比金币晚渲染
   - 命中：同一关键词命中多个节点时取**面积最大**的（卡片上「免费阅读」既有灰标签又有大按钮，按遍历顺序会点到标签），在 bounds 内**随机取点**
