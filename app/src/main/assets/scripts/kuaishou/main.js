@@ -78,9 +78,7 @@ function snap() {
         leaveText: "",
         leaveX: -1,
         leaveY: -1,
-        landing: false,     // 自己点开的落地页（小说页、推广视频页），既不是广告也不是任务页
-        live: false,        // 快手直播间（广告跳转或误点带进去的）
-        home: false         // 快手推荐首页（退过头了）
+        landing: false      // 自己点开的落地页（小说页、推广视频页），既不是广告也不是任务页
     };
 
     // 「继续看」类：点了会再播一个广告，能多拿金币
@@ -89,18 +87,10 @@ function snap() {
     var LEAVE = ["残忍离开", "狠心离开", "坚持退出", "直接领取", "立即领取",
         "我知道了", "以后再说", "暂不观看", "放弃"];
 
-    var liveHit = 0;    // 直播间特征命中数
-    var homeHit = 0;    // 首页底部页签命中数
     for (var i = 0; i < arr.length; i++) {
         var n = arr[i];
         if (!n.on) continue;
         var t = n.t || "";
-
-        // 直播间：这几个字只在直播场景出现
-        if (t.indexOf("热卖推荐榜") >= 0 || t.indexOf("直播回放") >= 0 ||
-            t.indexOf("说点什么") >= 0 || t.indexOf("去抢购") >= 0) liveHit++;
-        // 首页底部页签，命中两个以上才算（单个词太容易误伤）
-        if (t === "精选" || t === "同城" || t === "发布" || t === "消息" || t === "我") homeHit++;
 
         var cx = (n.x1 + n.x2) / 2;
         var cy = (n.y1 + n.y2) / 2;
@@ -186,8 +176,6 @@ function snap() {
     }
 
     s.taskPage = s.task && s.ad;
-    s.live = liveHit >= 2;
-    s.home = homeHit >= 2;
     return s;
 }
 
@@ -235,30 +223,17 @@ function smartBack() {
  * 退完立刻读界面，读到的还是上一页的残影，判断全错。
  */
 function backStep() {
-    // 退之前先看一眼：已经在任务页或者已经退到首页，就一步都不该再退。
-    // 原来只加延迟不判断，退完还是认不出界面，就接着退，一路把任务页退穿到推荐页。
-    var before = snap();
-    if (before.taskPage) {
-        ui.log("已经在任务页，不用返回");
-        return false;
-    }
-    if (before.home) {
-        ui.log("已经在快手首页，不再返回");
-        return false;
+    // 已经在任务页就别再退：任务页才是终点
+    if (snap().taskPage) {
+        ui.log("已经在任务页，不返回");
+        return;
     }
     smartBack();
     waitLoad(3000, 5000);
-
-    var after = snap();
-    if (after.taskPage) {
-        ui.log("退完已经回到任务页，停手");
-        return true;
+    if (snap().taskPage) {
+        ui.log("退完已经到任务页，停手");
+        return;
     }
-    if (after.home) {
-        ui.log("退过头了：已经到推荐首页，立刻停手");
-        return false;
-    }
-    return true;
 }
 
 /**
@@ -404,7 +379,7 @@ function browseOpened() {
         }
         toast("退出浏览页 " + (k + 1) + "/3");
         ui.log("退出浏览页，第 " + (k + 1) + " 次");
-        if (!backStep()) break;
+        backStep();
     }
 
     var s3 = snap();
@@ -440,10 +415,7 @@ function recoverToTask(tag) {
             return false;
         }
         ui.log(tag + "：智能退一步");
-        if (!backStep()) {
-            ui.log(tag + "：刹车了，不再继续退");
-            break;
-        }
+        backStep();
     }
     return snap().taskPage;
 }
@@ -465,7 +437,6 @@ function settleAds() {
     var landingTries = 0;   // 从落地页往外退了几次
     var creativeOpened = false;  // 当前这支广告是否已经点开过卡片
     var creativeTries = 0;       // 当前这支广告扫了几次「点击文本」
-    var liveTries = 0;           // 误入直播间后往外退了几次
     var tick = 0;
 
     while (true) {
@@ -489,21 +460,6 @@ function settleAds() {
             tick++;
             ui.sleep(1000);
             spentMs += 1000;
-            continue;
-        }
-
-        // 1.5 误入直播间：点「点击文本」被带进去，或者广告本身就是直播引流。
-        // 直播间里全是商品和「去抢购」，认不出来就会一路按返回，最后退穿到首页。
-        if (s.live) {
-            idleMs = 0;
-            liveTries++;
-            if (liveTries > 4) {
-                ui.log("在直播间退了 4 次还没出去，先放手");
-                return snap().taskPage;
-            }
-            toast("误入直播间，退出 " + liveTries + "/4");
-            ui.log("识别到直播间，退出去第 " + liveTries + " 次");
-            if (!backStep()) return snap().taskPage;
             continue;
         }
 
@@ -601,9 +557,7 @@ function settleAds() {
             //  · 原来点一下就当成功，其实可能点在没反应的小标签上
             //    → 点完立刻验页面是否跳走，没跳算这次失败，继续重试
             var spec = ui.param("clickTexts", "");
-            // 只在这页确实是广告页时才点。直播间/商品页里的「去抢购」「立即购买」
-            // 也会命中关键词，点进去就是另一个页面，还退不出来
-            if (spec && !s.live && !s.home && !creativeOpened && creativeTries < 3) {
+            if (spec && !creativeOpened && creativeTries < 3) {
                 creativeTries++;
                 var hit = tryClickSpec(spec, creativeTries);
                 if (hit != null) {
@@ -676,13 +630,8 @@ function settleAds() {
             }
             toast("还在落地页，退出去 " + landingTries + "/8");
             ui.log("识别到落地页（小说页/推广页），退一步，第 " + landingTries + " 次");
-            if (!backStep()) return snap().taskPage;
+            backStep();
             continue;
-        }
-        // 什么都认不出来的空档里，先确认自己没跑出任务流程
-        if (s.home) {
-            ui.log("已经跑到快手首页，不按返回，本轮收工");
-            return false;
         }
         idleMs += 1500;
         toast("没认出界面，等 " + Math.round(idleMs / 1000) + " 秒");
