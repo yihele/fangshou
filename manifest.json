@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 16,
-    "versionName": "0.4.9",
-    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.4.9.apk",
-    "md5": "2b1eb56a342a065a3d34e4183d7cc6f6",
-    "size": 16608954,
-    "notes": "左下角常驻状态条（绿=运行中 灰=已结束 红=异常，点一下即停）；新增一次抄全屏接口，脚本不再逐项重走控件树",
+    "versionCode": 17,
+    "versionName": "0.5.0",
+    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.5.0.apk",
+    "md5": "9dc8f594ef79ed846afce00d9c77de4c",
+    "size": 16609126,
+    "notes": "下载完成并校验通过后直接调起系统安装器，不再需要手动点「安装」",
     "force": false
   },
   "projects": [
