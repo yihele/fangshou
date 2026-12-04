@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 2,
-    "versionName": "0.2.0",
-    "url": "",
-    "md5": "",
-    "size": 0,
-    "notes": "1. 项目列表改为云端清单，可无限添加\n2. 新增项目详情页，参数可按项目配置\n3. 新增壳在线更新",
+    "versionCode": 3,
+    "versionName": "0.3.0",
+    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.3.0.apk",
+    "md5": "ce2de5710941ae180a89574d7669631f",
+    "size": 16474226,
+    "notes": "接入 Rhino 脚本运行时，脚本可热更执行；修复私有仓 raw 认证",
     "force": false
   },
   "projects": [
@@ -19,12 +19,39 @@
       "quota": 120,
       "enabled": true,
       "params": [
-        { "key": "rounds", "label": "每日轮数", "type": "number", "value": "120", "hint": "达到上限自动停止" },
-        { "key": "interval", "label": "轮间隔（秒）", "type": "number", "value": "6" },
-        { "key": "closeAd", "label": "自动关广告", "type": "switch", "value": "true", "hint": "跳过可关闭的插屏广告" },
-        { "key": "watchOnly", "label": "只看广告任务", "type": "switch", "value": "false" }
+        {
+          "key": "rounds",
+          "label": "每日轮数",
+          "type": "number",
+          "value": "120",
+          "hint": "达到上限自动停止"
+        },
+        {
+          "key": "interval",
+          "label": "轮间隔（秒）",
+          "type": "number",
+          "value": "6"
+        },
+        {
+          "key": "closeAd",
+          "label": "自动关广告",
+          "type": "switch",
+          "value": "true",
+          "hint": "跳过可关闭的插屏广告"
+        },
+        {
+          "key": "watchOnly",
+          "label": "只看广告任务",
+          "type": "switch",
+          "value": "false"
+        }
       ],
-      "script": { "ver": 1, "url": "", "md5": "", "sig": "" }
+      "script": {
+        "ver": 1,
+        "url": "",
+        "md5": "",
+        "sig": ""
+      }
     },
     {
       "id": "douyin",
@@ -36,10 +63,25 @@
       "quota": 80,
       "enabled": true,
       "params": [
-        { "key": "rounds", "label": "每日轮数", "type": "number", "value": "80" },
-        { "key": "interval", "label": "轮间隔（秒）", "type": "number", "value": "8" }
+        {
+          "key": "rounds",
+          "label": "每日轮数",
+          "type": "number",
+          "value": "80"
+        },
+        {
+          "key": "interval",
+          "label": "轮间隔（秒）",
+          "type": "number",
+          "value": "8"
+        }
       ],
-      "script": { "ver": 1, "url": "", "md5": "", "sig": "" }
+      "script": {
+        "ver": 1,
+        "url": "",
+        "md5": "",
+        "sig": ""
+      }
     }
   ]
 }

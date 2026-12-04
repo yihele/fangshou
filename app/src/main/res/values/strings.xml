@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">放手</string>
-    <string name="accessibility_label">放手 · 无障碍执行</string>
-    <string name="accessibility_desc">用于读取界面节点并执行点击、滑动等自动化操作。开启后仅在运行脚本时使用。</string>
-</resources>
