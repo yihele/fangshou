@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 7,
-    "versionName": "0.4.1",
-    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.4.1.apk",
-    "md5": "5f3ab7a919c7f0ac45a81c4739c877ee",
-    "size": 16575034,
-    "notes": "录给哪个项目改成下拉选择",
+    "versionCode": 8,
+    "versionName": "0.4.2",
+    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.4.2.apk",
+    "md5": "cd9230cbac84d5590a23a37920ae1514",
+    "size": 16575890,
+    "notes": "快手主版/极速版合并为一个项目；项目支持多包名；内置快手脚本改为认任务界面+锚点定位",
     "force": false
   },
   "projects": [
