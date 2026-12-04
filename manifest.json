@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 12,
-    "versionName": "0.4.5",
-    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.4.5.apk",
-    "md5": "66cea985300fb5de27585230d289657a",
-    "size": 16596978,
-    "notes": "脚本每一步弹气泡，能看到运行到哪一步",
+    "versionCode": 13,
+    "versionName": "0.4.6",
+    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.4.6.apk",
+    "md5": "5e2c197c2f32c93a4842277b3bd9059b",
+    "size": 16601038,
+    "notes": "进度条带已下/总量数字；下载完停住等你点「安装」；脚本气泡改走无障碍悬浮窗，左下角显示，不再被系统拦",
     "force": false
   },
   "projects": [
