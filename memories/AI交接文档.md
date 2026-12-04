@@ -230,7 +230,7 @@ cd app/src/main/assets/scripts/kuaishou && zip -q -X /tmp/kuaishou-21.zip main.j
 **脚本侧**
 - 抖音项目脚本完全没写（`script.url` 空、ver 1）
 - 快手从首页进入任务中心的导航没实现
-- dist 的 `scripts/` 下堆着 kuaishou-3 到 20 共十八个旧包，未清理
+- dist 的 `scripts/` 已清理：只保留 kuaishou-21（线上）与 kuaishou-20（回退点）。**以后每次传新脚本包顺手删更老的，只留两个**
 
 **壳侧**
 - `todayRuns` 恒为 0（控制台的"今日轮数"没接真数据）
