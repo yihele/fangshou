@@ -13,6 +13,8 @@
     <queries>
         <package android:name="com.kuaishou.nebula" />
         <package android:name="com.smile.gifmaker" />
+        <package android:name="com.ss.android.ugc.aweme" />
+        <package android:name="com.ss.android.ugc.aweme.lite" />
     </queries>
 
     <application

@@ -43,6 +43,18 @@ data class ScriptProject(
     val params: List<ParamDef> = emptyList()
 )
 
+/**
+ * 点「启动」时用户在弹框里选的方式。
+ * 一个项目可能对应正版和极速版两个包，壳只能按用户选的去拉。
+ */
+sealed class LaunchChoice {
+    /** 拉起这个包，等它到前台再跑 */
+    data class App(val pkg: String) : LaunchChoice()
+
+    /** 用户已经自己把目标 App 摆到前台了，壳退到后台直接跑 */
+    object Manual : LaunchChoice()
+}
+
 /** 壳级健康状态 */
 data class ShellState(
     val accessibilityOn: Boolean = false,

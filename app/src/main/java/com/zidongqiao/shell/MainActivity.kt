@@ -58,10 +58,13 @@ import androidx.compose.ui.unit.sp
 import com.zidongqiao.shell.accessibility.AutoAccessibilityService
 import com.zidongqiao.shell.accessibility.FloatGrab
 import com.zidongqiao.shell.accessibility.FloatPick
+import com.zidongqiao.shell.core.LaunchChoice
 import com.zidongqiao.shell.core.Net
+import com.zidongqiao.shell.core.ScriptProject
 import com.zidongqiao.shell.core.SelfUpdater
 import com.zidongqiao.shell.core.ShellRepository
 import com.zidongqiao.shell.ui.components.HairLine
+import com.zidongqiao.shell.ui.components.LaunchPickerDialog
 import com.zidongqiao.shell.ui.components.UpdateDialog
 import com.zidongqiao.shell.ui.screens.ConsoleScreen
 import com.zidongqiao.shell.ui.screens.DumpScreen
@@ -141,6 +144,17 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
     var waitMin by remember { mutableStateOf(FloatGrab.waitRange(ctx).first) }
     var waitMax by remember { mutableStateOf(FloatGrab.waitRange(ctx).second) }
 
+    // 点启动时先弹框问：拉哪个 App，还是用户已经自己摆好了
+    var picker by remember { mutableStateOf<ScriptProject?>(null) }
+
+    fun requestToggle(id: String) {
+        if (repo.isRunning(id)) {
+            repo.toggleProject(id)
+            return
+        }
+        picker = projects.firstOrNull { it.id == id }
+    }
+
     // 返回键：子页面逐层退回，主界面连按两次才退出
     val lastBack = remember { LongArray(1) }
     BackHandler {
@@ -179,7 +193,7 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
                     opened != null -> ProjectDetailScreen(
                         project = opened,
                         onBack = { openedId = null },
-                        onToggle = { repo.toggleProject(opened.id) }
+                        onToggle = { requestToggle(opened.id) }
                     )
                     else -> Crossfade(targetState = tab, animationSpec = tween(220), label = "tab") { current ->
                         when (current) {
@@ -188,7 +202,7 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
                                 projects = projects,
                                 refreshing = refreshing,
                                 onRefresh = { repo.checkUpdate() },
-                                onToggle = { repo.toggleProject(it) },
+                                onToggle = { requestToggle(it) },
                                 onOpen = { openedId = it },
                                 onOpenAccessibility = onOpenAccessibility
                             )
@@ -295,6 +309,24 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
                             SelfUpdater.InstallResult.FAILED -> error = "调起安装失败，检查文件是否完整"
                         }
                     }
+                }
+            )
+        }
+
+        // 启动前问一句：拉哪个 App，还是用户已经自己摆好了
+        picker?.let { p ->
+            val pkgs = p.pkg.split('|').map { it.trim() }.filter { it.isNotEmpty() }
+            LaunchPickerDialog(
+                projectName = p.name,
+                pkgs = pkgs,
+                onDismiss = { picker = null },
+                onPick = { choice ->
+                    picker = null
+                    if (choice is LaunchChoice.Manual) {
+                        // 壳先退到后台，露出来的就是用户已经摆好的那个界面
+                        ctx.findActivity()?.moveTaskToBack(true)
+                    }
+                    repo.toggleProject(p.id, choice)
                 }
             )
         }

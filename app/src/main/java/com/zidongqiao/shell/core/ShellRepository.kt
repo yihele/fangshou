@@ -214,7 +214,15 @@ class ShellRepository(private val appContext: Context) {
         return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
-    fun toggleProject(id: String) {
+    /** 这个项目当前是不是在跑，UI 拿它决定点一下是启动还是停止 */
+    fun isRunning(id: String): Boolean = engine.isRunning(id)
+
+    /**
+     * 启动/停止一个项目。
+     * choice 只在启动时用，由用户在弹框里选：拉起哪个 App，还是他自己已经摆好了界面。
+     * 正在跑的时候点就是停，choice 忽略。
+     */
+    fun toggleProject(id: String, choice: LaunchChoice? = null) {
         val p = _projects.value.firstOrNull { it.id == id } ?: return
 
         // 正在跑 → 停
@@ -223,7 +231,7 @@ class ShellRepository(private val appContext: Context) {
             return
         }
 
-        // 启动前的三道检查，任何一道不过都不启动
+        // 启动前的两道检查，任何一道不过都不启动
         if (!isAccessibilityEnabled()) {
             log(LogLevel.WARN, p.name, "无障碍服务没开，先去系统设置里打开")
             return
@@ -233,26 +241,32 @@ class ShellRepository(private val appContext: Context) {
             return
         }
 
-        // 启动这一下，壳自己在前台。脚本第一步就判断「在不在目标 App」，
-        // 不把目标 App 拉起来的话，它第一句就判定不在，直接退出。
-        // 所以先拉起 App，等它切到前台，再交给引擎。
-        val pkgs = p.pkg.split('|').map { it.trim() }.filter { it.isNotEmpty() }
-        val fg = currentForeground()
-        if (pkgs.isNotEmpty() && pkgs.none { fg == it }) {
-            val target = pkgs.firstOrNull { launchApp(it) != null }
-            if (target == null) {
-                log(LogLevel.ERR, p.name, "拉不起目标 App：${p.pkg}，可能没装")
-                return
+        when (choice) {
+            is LaunchChoice.App -> {
+                val target = launchApp(choice.pkg)
+                if (target == null) {
+                    log(LogLevel.ERR, p.name, "拉不起 ${choice.pkg}，可能没装")
+                    return
+                }
+                log(LogLevel.INFO, p.name, "已把 ${AppNames.of(target)} 拉到前台，等它起来再跑")
+                scope.launch {
+                    delay(1800)
+                    engine.start(id)
+                }
             }
-            log(LogLevel.INFO, p.name, "已把 $target 拉到前台，等它起来再跑")
-            scope.launch {
-                delay(1800)
-                engine.start(id)
-            }
-            return
-        }
 
-        engine.start(id)
+            LaunchChoice.Manual -> {
+                // 用户自己把目标 App 摆到前台了，壳这会儿在后台，
+                // 直接交给引擎；脚本开头会自己确认前台是不是目标包名。
+                log(LogLevel.INFO, p.name, "按「已经开好了」启动，直接跑")
+                scope.launch {
+                    delay(800)
+                    engine.start(id)
+                }
+            }
+
+            null -> log(LogLevel.WARN, p.name, "没有选要打开的 App，先不启动")
+        }
     }
 
     /** 当前活动窗口的包名，比「最后一个无障碍事件」准 */
