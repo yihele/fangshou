@@ -48,8 +48,8 @@
       ],
       "script": {
         "ver": 1,
-        "url": "",
-        "md5": "",
+        "url": "https://gitee.com/yihele/fangshou/raw/dist/scripts/kuaishou-1.zip",
+        "md5": "065feafbc51801836b1f4d16582f520d",
         "sig": ""
       }
     },
