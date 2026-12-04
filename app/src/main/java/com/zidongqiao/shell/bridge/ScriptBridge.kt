@@ -6,7 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import com.zidongqiao.shell.accessibility.AutoAccessibilityService
-import com.zidongqiao.shell.accessibility.FloatToast
+import com.zidongqiao.shell.accessibility.FloatStatus
 import com.zidongqiao.shell.core.ParamStore
 import kotlin.random.Random
 
@@ -196,6 +196,61 @@ class ScriptBridge(
         return sb.toString()
     }
 
+    /**
+     * 一次把整屏带文字的控件全抄回来，给脚本当「清单」用。
+     *
+     * 为什么要这个：脚本每判断一件事，原来的做法是单独查一次关键词，
+     * 每次都从根节点重新走一遍整棵树，而且「查不到」是最坏情况——必须走完全程。
+     * 一个循环里要判断六七件事，就是走六七趟，广告页那种页面一趟就一两秒，
+     * 线程被自己的查询占死，表现就是脚本卡住不动。
+     *
+     * 这里一趟走完，把文字和位置一起带回去，脚本在本地对清单做判断，
+     * 一趟顶原来六七趟。
+     *
+     * limit 是护栏：页面控件多到离谱时走到上限就停，宁可少抄也不要卡死。
+     */
+    fun screenOf(limit: Int = 800): String {
+        gate()
+        val svc = service() ?: return "[]"
+        val dm = svc.resources.displayMetrics
+        val sw = dm.widthPixels
+        val sh = dm.heightPixels
+        val top = svc.rootInActiveWindow ?: return "[]"
+
+        val rect = Rect()
+        val sb = StringBuilder("[")
+        var first = true
+        var count = 0
+        val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+        queue.add(top)
+        while (queue.isNotEmpty() && count < limit) {
+            val n = queue.removeFirst()
+            val t = n.text?.toString() ?: n.contentDescription?.toString() ?: ""
+            if (t.isNotEmpty()) {
+                n.getBoundsInScreen(rect)
+                val w = rect.width()
+                val h = rect.height()
+                if (w > 0 && h > 0) {
+                    val onScreen = rect.bottom > 0 && rect.top < sh && rect.right > 0 && rect.left < sw
+                    if (!first) sb.append(',')
+                    first = false
+                    sb.append("{\"t\":\"").append(jsonEscape(t))
+                    sb.append("\",\"x1\":").append(rect.left)
+                    sb.append(",\"y1\":").append(rect.top)
+                    sb.append(",\"x2\":").append(rect.right)
+                    sb.append(",\"y2\":").append(rect.bottom)
+                    sb.append(",\"on\":").append(onScreen)
+                    sb.append('}')
+                    count++
+                }
+            }
+            for (i in 0 until n.childCount) {
+                n.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return sb.append(']').toString()
+    }
+
     // ---------------- 手势 ----------------
 
     /** 带参数的滑动，坐标按屏幕比例给（0~1），换机型不用改脚本 */
@@ -284,9 +339,9 @@ class ScriptBridge(
     fun toast(msg: String) {
         log("INFO", msg)
         val text = msg.take(60)
-        // 先走无障碍悬浮窗（脚本运行时壳在后台，系统 Toast 会被拦），
+        // 先走无障碍状态条（脚本运行时壳在后台，系统 Toast 会被拦），
         // 服务没起来或加不上窗口时才退回系统 Toast
-        if (FloatToast.show(text)) return
+        if (FloatStatus.show(text)) return
         mainHandler.post {
             try {
                 Toast.makeText(appContext, text, Toast.LENGTH_SHORT).show()

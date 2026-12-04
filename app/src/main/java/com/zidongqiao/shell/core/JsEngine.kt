@@ -1,6 +1,7 @@
 package com.zidongqiao.shell.core
 
 import android.content.Context
+import com.zidongqiao.shell.accessibility.FloatStatus
 import com.zidongqiao.shell.bridge.ScriptBridge
 import com.zidongqiao.shell.bridge.ScriptStop
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,6 +92,7 @@ class JsEngine(
             } finally {
                 runs.remove(projectId)
                 _running.value = _running.value - projectId
+                FloatStatus.bindStop(null)
                 log("INFO", projectId, "脚本线程结束")
             }
         }, "js-$projectId")
@@ -98,6 +100,9 @@ class JsEngine(
         val run = Run(thread)
         runs[projectId] = run
         _running.value = _running.value + projectId
+        // 状态条常驻左下角：绿点在跑、灰点结束、红点异常，点一下直接停
+        FloatStatus.bindStop { stop(projectId) }
+        FloatStatus.show("脚本启动")
         log("OK", projectId, "脚本已启动")
         try {
             thread.start()
@@ -166,15 +171,21 @@ class JsEngine(
                 }
                 null
             }
+            // 跑到这里说明脚本自己走完了，不是被停也不是崩
+            FloatStatus.finish("脚本结束")
         } catch (e: ScriptStop) {
             log("WARN", projectId, "脚本已停止")
+            FloatStatus.finish("已停止")
         } catch (e: InterruptedException) {
             log("WARN", projectId, "脚本被中断")
+            FloatStatus.finish("已停止")
         } catch (t: Throwable) {
             if (t is ScriptStop || t.cause is ScriptStop) {
                 log("WARN", projectId, "脚本已停止")
+                FloatStatus.finish("已停止")
             } else {
                 log("ERR", projectId, "脚本异常：" + describe(t))
+                FloatStatus.fail("异常停止")
             }
         }
     }
@@ -247,6 +258,8 @@ class JsEngine(
         def("clickId") { a -> b.clickId(s(a, 0)) }
         def("clickNear") { a -> b.clickNear(s(a, 0), s(a, 1)) }
         def("nodes") { a -> b.nodesOf((0 until a.size).map { s(a, it) }.toTypedArray()) }
+        // 一次抄全屏，脚本拿这份清单自己做判断，省掉反复整树遍历
+        def("screen") { b.screenOf() }
         def("tap") { a -> b.tap(d(a, 0, 0.0).toFloat(), d(a, 1, 0.0).toFloat()) }
         def("tapRect") { a ->
             b.tapRect(
