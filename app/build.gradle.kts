@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+// 令牌只从本机 local.properties 注入，不进仓库；反编译能看到，所以只给只读权限
+val giteeToken: String = localProps.getProperty("gitee.token") ?: ""
 
 android {
     namespace = "com.zidongqiao.shell"
@@ -11,8 +20,10 @@ android {
         applicationId = "com.zidongqiao.shell"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+
+        buildConfigField("String", "GITEE_TOKEN", "\"$giteeToken\"")
     }
 
     buildTypes {
@@ -33,6 +44,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     composeOptions {

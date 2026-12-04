@@ -1,7 +1,9 @@
 package com.zidongqiao.shell.core
 
 import android.content.Context
+import android.graphics.Color as AndroidColor
 import android.provider.Settings
+import androidx.compose.ui.graphics.Color
 import com.zidongqiao.shell.ui.theme.Palette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -18,8 +21,8 @@ import java.util.Locale
 /**
  * 壳的唯一状态源。
  *
- * 当前阶段：项目列表、运行计数为演示数据，无障碍开关为真实读取系统设置。
- * 接真实引擎时，只需替换 [startEngine] / [toggleProject] 的实现，UI 不用动。
+ * 项目列表不再写死：启动或点刷新时去 Gitee 的 dist 分支拉 manifest.json，
+ * 清单里有多少项目就渲染多少个。拉不到时退回内置那几条，保证界面不会是空的。
  */
 class ShellRepository(private val appContext: Context) {
 
@@ -38,21 +41,104 @@ class ShellRepository(private val appContext: Context) {
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
+    /** 有新壳版本时非空，UI 据此弹窗 */
+    private val _update = MutableStateFlow<ShellRelease?>(null)
+    val update: StateFlow<ShellRelease?> = _update.asStateFlow()
+
     init {
         syncShell()
         startTicker()
+        scope.launch { refreshFromCloud(silent = true) }
     }
 
-    /** 读取真实的系统无障碍开关状态，同步到壳状态 */
+    // ---------------- 云端清单 ----------------
+
+    /**
+     * 拉清单并刷新项目列表。失败时保留当前列表，只把通道状态置为离线。
+     * @return 是否拉到并解析成功
+     */
+    suspend fun refreshFromCloud(silent: Boolean = false): Boolean {
+        if (_refreshing.value) return false
+        _refreshing.value = true
+        return try {
+            val text = withContext(Dispatchers.IO) { Net.fetchManifest() }
+            val manifest = text?.let { Manifest.parse(it) }
+            if (manifest == null) {
+                _shell.value = _shell.value.copy(channelOnline = false)
+                if (!silent) log(LogLevel.ERR, "更新通道", "清单拉取失败，沿用本地列表")
+                false
+            } else {
+                applyManifest(manifest)
+                true
+            }
+        } finally {
+            _refreshing.value = false
+        }
+    }
+
+    private fun applyManifest(manifest: Manifest) {
+        val previous = _projects.value.associateBy { it.id }
+        val next = manifest.projects.map { d ->
+            val old = previous[d.id]
+            val remoteVer = d.script?.ver ?: 0
+            ScriptProject(
+                id = d.id,
+                name = d.name,
+                badge = d.badge,
+                pkg = d.pkg,
+                scriptVersion = if (remoteVer > 0) "v$remoteVer" else "未配置",
+                state = old?.state ?: RunState.IDLE,
+                todayRuns = old?.todayRuns ?: 0,
+                dailyQuota = if (d.quota > 0) d.quota else 100,
+                successRate = old?.successRate ?: 100,
+                lastSync = old?.lastSync ?: "刚刚",
+                accent = parseColor(d.accent, Palette.Primary),
+                desc = d.desc,
+                pendingUpdate = old == null || (old.scriptVerInt < remoteVer),
+                scriptVerInt = remoteVer,
+                scriptUrl = d.script?.url.orEmpty(),
+                scriptMd5 = d.script?.md5.orEmpty(),
+                scriptSig = d.script?.sig.orEmpty(),
+                params = d.params
+            )
+        }
+
+        _projects.value = next
+        _shell.value = _shell.value.copy(
+            channelOnline = true,
+            scriptCount = next.size
+        )
+        log(LogLevel.OK, "更新通道", "清单已更新，共 ${next.size} 个项目")
+
+        manifest.shell?.let { sh ->
+            val installed = SelfUpdater.installedCode(appContext)
+            if (sh.versionCode > installed) {
+                _update.value = sh
+                log(LogLevel.INFO, "壳更新", "发现新版本 ${sh.versionName}")
+            } else {
+                log(LogLevel.INFO, "壳更新", "当前已是最新 ${sh.versionName}")
+            }
+        }
+        syncShell()
+    }
+
+    /** 用户点了「稍后」 */
+    fun dismissUpdate() {
+        _update.value?.let { sh ->
+            if (!sh.force) _update.value = null
+        }
+    }
+
+    // ---------------- 本地状态 ----------------
+
     fun syncShell() {
         val on = isAccessibilityEnabled()
         val running = _projects.value.count { it.state == RunState.RUNNING }
-        val ok = _projects.value.sumOf { it.todayRuns * it.successRate / 100 }
         val total = _projects.value.sumOf { it.todayRuns }
+        val ok = _projects.value.sumOf { it.todayRuns * it.successRate / 100 }
         _shell.value = _shell.value.copy(
             accessibilityOn = on,
             engineReady = on && running > 0,
-            channelOnline = true,
             totalRuns = total,
             okRuns = ok,
             failRuns = total - ok,
@@ -61,7 +147,7 @@ class ShellRepository(private val appContext: Context) {
     }
 
     fun isAccessibilityEnabled(): Boolean {
-        val expected = "${appContext.packageName}/${AutoAccessibilityName}"
+        val expected = "${appContext.packageName}/$AutoAccessibilityName"
         val enabled = Settings.Secure.getString(
             appContext.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
@@ -77,28 +163,21 @@ class ShellRepository(private val appContext: Context) {
         }
         val target = _projects.value.firstOrNull { it.id == id }
         if (target != null) {
-            pushLog(
-                LogLine(
-                    time = fmt.format(Date()),
-                    level = if (target.state == RunState.RUNNING) LogLevel.OK else LogLevel.WARN,
-                    source = target.name,
-                    message = if (target.state == RunState.RUNNING) "脚本已启动，等待目标页面" else "脚本已暂停"
-                )
+            log(
+                if (target.state == RunState.RUNNING) LogLevel.OK else LogLevel.WARN,
+                target.name,
+                if (target.state == RunState.RUNNING) "脚本已启动，等待目标页面" else "脚本已暂停"
             )
         }
         syncShell()
     }
 
-    /** 模拟一次“检查更新”，真实实现换成 Updater 拉 version.json */
     fun checkUpdate(onDone: (String) -> Unit = {}) {
         if (_refreshing.value) return
         scope.launch {
-            _refreshing.value = true
-            pushLog(LogLine(fmt.format(Date()), LogLevel.INFO, "更新通道", "正在比对版本清单…"))
-            delay(900)
-            _refreshing.value = false
-            pushLog(LogLine(fmt.format(Date()), LogLevel.OK, "更新通道", "清单校验通过，全部为最新"))
-            onDone("已是最新")
+            log(LogLevel.INFO, "更新通道", "正在比对云端清单…")
+            val ok = refreshFromCloud()
+            onDone(if (ok) "已同步" else "拉取失败")
         }
     }
 
@@ -106,11 +185,13 @@ class ShellRepository(private val appContext: Context) {
         _logs.value = emptyList()
     }
 
-    private fun pushLog(line: LogLine) {
-        _logs.value = (listOf(line) + _logs.value).take(200)
+    private fun log(level: LogLevel, source: String, message: String) {
+        _logs.value = (
+            listOf(LogLine(fmt.format(Date()), level, source, message)) + _logs.value
+            ).take(200)
     }
 
-    /** 每 6 秒产出一条心跳日志，让界面有真实的“在跑”感觉；接真实引擎后删掉即可 */
+    /** 演示心跳：接真引擎后删掉 */
     private fun startTicker() {
         scope.launch {
             val phrases = listOf(
@@ -126,7 +207,7 @@ class ShellRepository(private val appContext: Context) {
                 if (running.isEmpty()) continue
                 val p = running.random()
                 val (msg, level) = phrases.random()
-                pushLog(LogLine(fmt.format(Date()), level, p.name, msg))
+                log(level, p.name, msg)
                 _projects.value = _projects.value.map {
                     if (it.id == p.id) it.copy(todayRuns = (it.todayRuns + 1).coerceAtMost(it.dailyQuota))
                     else it
@@ -136,49 +217,30 @@ class ShellRepository(private val appContext: Context) {
         }
     }
 
+    // ---------------- 兜底数据 ----------------
+
+    /** 清单拉不到时显示的默认项目，保证首装离线也有东西看 */
     private fun defaultProjects() = listOf(
         ScriptProject(
-            id = "kuaishou",
-            name = "快手极速版 · 看广告",
-            badge = "快手",
-            pkg = "com.kuaishou.nebula",
-            scriptVersion = "v1.4.2",
-            state = RunState.RUNNING,
-            todayRuns = 86,
-            dailyQuota = 120,
-            successRate = 97,
-            lastSync = "8 分钟前",
-            accent = Palette.Primary,
+            id = "kuaishou", name = "快手极速版 · 看广告", badge = "快手",
+            pkg = "com.kuaishou.nebula", scriptVersion = "待同步",
+            state = RunState.IDLE, todayRuns = 0, dailyQuota = 120, successRate = 100,
+            lastSync = "未同步", accent = Palette.Primary,
             desc = "自动翻宝箱、关广告、循环下一轮"
         ),
         ScriptProject(
-            id = "fudai",
-            name = "福袋 · 直播间抢包",
-            badge = "福袋",
-            pkg = "com.smile.gifmaker",
-            scriptVersion = "v2.0.7",
-            state = RunState.PAUSED,
-            todayRuns = 34,
-            dailyQuota = 80,
-            successRate = 91,
-            lastSync = "1 小时前",
-            accent = Palette.Accent,
-            desc = "进入指定直播间，识别福袋倒计时并参抢"
+            id = "fudai", name = "福袋 · 直播间抢包", badge = "福袋",
+            pkg = "com.smile.gifmaker", scriptVersion = "待同步",
+            state = RunState.IDLE, todayRuns = 0, dailyQuota = 80, successRate = 100,
+            lastSync = "未同步", accent = Palette.Accent,
+            desc = "进入指定直播间，进入福袋倒计时并参抢"
         ),
         ScriptProject(
-            id = "xianyu",
-            name = "闲鱼 · 多号巡检",
-            badge = "闲鱼",
-            pkg = "com.taobao.idlefish",
-            scriptVersion = "v0.9.1",
-            state = RunState.IDLE,
-            todayRuns = 0,
-            dailyQuota = 40,
-            successRate = 100,
-            lastSync = "昨天",
-            accent = Palette.Warn,
-            desc = "切换账号、检查消息与在售商品状态",
-            pendingUpdate = true
+            id = "xianyu", name = "闲鱼 · 多号巡检", badge = "闲鱼",
+            pkg = "com.taobao.idlefish", scriptVersion = "待同步",
+            state = RunState.IDLE, todayRuns = 0, dailyQuota = 40, successRate = 100,
+            lastSync = "未同步", accent = Palette.Warn,
+            desc = "切换账号、检查消息与在售商品状态"
         )
     )
 
@@ -186,18 +248,18 @@ class ShellRepository(private val appContext: Context) {
         val base = Date().time
         fun t(offsetSec: Long) = fmt.format(Date(base - offsetSec * 1000))
         return listOf(
-            LogLine(t(2), LogLevel.OK, "快手极速版 · 看广告", "第 86 轮完成，累计 +312 金币"),
-            LogLine(t(9), LogLevel.INFO, "引擎", "无障碍事件通道正常，心跳 100ms"),
-            LogLine(t(24), LogLevel.WARN, "快手极速版 · 看广告", "未找到「领取」按钮，已启用坐标兜底"),
-            LogLine(t(38), LogLevel.OK, "福袋 · 直播间抢包", "已抢到福袋 ×1，倒计时 30s"),
-            LogLine(t(66), LogLevel.INFO, "更新通道", "坚果云清单比对完成，无新版本"),
-            LogLine(t(120), LogLevel.ERR, "闲鱼 · 多号巡检", "目标应用未安装，跳过本轮"),
-            LogLine(t(180), LogLevel.OK, "引擎", "无障碍服务已连接，节点树可读")
+            LogLine(t(3), LogLevel.INFO, "引擎", "壳已启动，正在同步云端清单"),
+            LogLine(t(30), LogLevel.WARN, "更新通道", "等待网络返回")
         )
     }
 
+    private fun parseColor(hex: String, fallback: Color): Color = try {
+        Color(AndroidColor.parseColor(hex))
+    } catch (e: Exception) {
+        fallback
+    }
+
     companion object {
-        /** 无障碍服务的全限定类名，供系统设置比对 */
         const val AutoAccessibilityName = "com.zidongqiao.shell.accessibility.AutoAccessibilityService"
     }
 }

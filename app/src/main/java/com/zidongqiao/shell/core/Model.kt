@@ -33,7 +33,14 @@ data class ScriptProject(
     val lastSync: String,
     val accent: Color,
     val desc: String,
-    val pendingUpdate: Boolean = false
+    val pendingUpdate: Boolean = false,
+    /** 远端脚本包信息，来自清单 */
+    val scriptVerInt: Int = 0,
+    val scriptUrl: String = "",
+    val scriptMd5: String = "",
+    val scriptSig: String = "",
+    /** 参数表单定义，来自清单；为空则详情页显示“暂无可配置参数” */
+    val params: List<ParamDef> = emptyList()
 )
 
 /** 壳级健康状态 */

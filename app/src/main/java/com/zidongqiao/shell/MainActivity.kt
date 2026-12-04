@@ -2,6 +2,8 @@ package com.zidongqiao.shell
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -35,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,17 +45,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zidongqiao.shell.core.Net
+import com.zidongqiao.shell.core.SelfUpdater
 import com.zidongqiao.shell.core.ShellRepository
 import com.zidongqiao.shell.ui.components.HairLine
+import com.zidongqiao.shell.ui.components.UpdateDialog
 import com.zidongqiao.shell.ui.screens.ConsoleScreen
 import com.zidongqiao.shell.ui.screens.LogsScreen
+import com.zidongqiao.shell.ui.screens.ProjectDetailScreen
 import com.zidongqiao.shell.ui.screens.ScriptsScreen
 import com.zidongqiao.shell.ui.screens.SettingsScreen
 import com.zidongqiao.shell.ui.theme.Palette
 import com.zidongqiao.shell.ui.theme.ZidongQiaoTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -89,10 +100,19 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 @Composable
 private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
     var tab by remember { mutableStateOf(Tab.CONSOLE) }
+    var openedId by remember { mutableStateOf<String?>(null) }
     val shell by repo.shell.collectAsState()
     val projects by repo.projects.collectAsState()
     val logs by repo.logs.collectAsState()
     val refreshing by repo.refreshing.collectAsState()
+    val update by repo.update.collectAsState()
+
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var lastStep by remember { mutableStateOf(-1) }
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val main = remember { Handler(Looper.getMainLooper()) }
 
     Box(
         Modifier
@@ -106,32 +126,94 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
             )
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            val opened = projects.firstOrNull { it.id == openedId }
             Box(Modifier.weight(1f)) {
-                Crossfade(targetState = tab, animationSpec = tween(220), label = "tab") { current ->
-                    when (current) {
-                        Tab.CONSOLE -> ConsoleScreen(
-                            shell = shell,
-                            projects = projects,
-                            refreshing = refreshing,
-                            onRefresh = { repo.checkUpdate() },
-                            onToggle = { repo.toggleProject(it) },
-                            onOpenAccessibility = onOpenAccessibility
-                        )
+                if (opened != null) {
+                    ProjectDetailScreen(
+                        project = opened,
+                        onBack = { openedId = null },
+                        onToggle = { repo.toggleProject(opened.id) }
+                    )
+                } else {
+                    Crossfade(targetState = tab, animationSpec = tween(220), label = "tab") { current ->
+                        when (current) {
+                            Tab.CONSOLE -> ConsoleScreen(
+                                shell = shell,
+                                projects = projects,
+                                refreshing = refreshing,
+                                onRefresh = { repo.checkUpdate() },
+                                onToggle = { repo.toggleProject(it) },
+                                onOpen = { openedId = it },
+                                onOpenAccessibility = onOpenAccessibility
+                            )
 
-                        Tab.SCRIPTS -> ScriptsScreen(
-                            shell = shell,
-                            projects = projects,
-                            refreshing = refreshing,
-                            onCheck = { repo.checkUpdate() }
-                        )
+                            Tab.SCRIPTS -> ScriptsScreen(
+                                shell = shell,
+                                projects = projects,
+                                refreshing = refreshing,
+                                onCheck = { repo.checkUpdate() }
+                            )
 
-                        Tab.LOGS -> LogsScreen(logs = logs, onClear = { repo.clearLogs() })
+                            Tab.LOGS -> LogsScreen(logs = logs, onClear = { repo.clearLogs() })
 
-                        Tab.SETTINGS -> SettingsScreen(appVersion = shell.appVersion)
+                            Tab.SETTINGS -> SettingsScreen(appVersion = shell.appVersion)
+                        }
                     }
                 }
             }
-            BottomBar(current = tab, onSelect = { tab = it })
+            if (opened == null) {
+                BottomBar(current = tab, onSelect = { tab = it })
+            }
+        }
+
+        val release = update
+        if (release != null) {
+            UpdateDialog(
+                release = release,
+                progress = progress,
+                error = error,
+                onDismiss = {
+                    error = null
+                    progress = null
+                    repo.dismissUpdate()
+                },
+                onConfirm = {
+                    error = null
+                    lastStep = -1
+                    progress = 0f
+                    scope.launch {
+                        val file = SelfUpdater.apkFile(ctx)
+                        val ok = withContext(Dispatchers.IO) {
+                            Net.download(release.url, file) { p ->
+                                val step = (p * 100).toInt()
+                                if (step != lastStep) {
+                                    lastStep = step
+                                    main.post { progress = p }
+                                }
+                            }
+                        }
+                        progress = null
+                        if (!ok) {
+                            error = "下载失败，检查网络后重试"
+                            return@launch
+                        }
+                        if (release.md5.isNotEmpty()) {
+                            val real = withContext(Dispatchers.IO) { Net.md5(file) }
+                            if (!real.equals(release.md5, ignoreCase = true)) {
+                                file.delete()
+                                error = "安装包校验不通过，已丢弃"
+                                return@launch
+                            }
+                        }
+                        when (SelfUpdater.install(ctx, file)) {
+                            SelfUpdater.InstallResult.STARTED -> error = null
+                            SelfUpdater.InstallResult.NEED_PERMISSION ->
+                                error = "已跳到授权页，打开「安装未知应用」后回来点重试"
+                            SelfUpdater.InstallResult.FAILED -> error = "调起安装失败，检查文件是否完整"
+                        }
+                    }
+                }
+            )
         }
     }
 }

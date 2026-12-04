@@ -61,6 +61,7 @@ fun ConsoleScreen(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onToggle: (String) -> Unit,
+    onOpen: (String) -> Unit,
     onOpenAccessibility: () -> Unit
 ) {
     val running = projects.count { it.state == RunState.RUNNING }
@@ -80,7 +81,7 @@ fun ConsoleScreen(
             })
         }
         items(projects, key = { it.id }) { p ->
-            ProjectCard(p) { onToggle(p.id) }
+            ProjectCard(p, onOpen = { onOpen(p.id) }, onToggle = { onToggle(p.id) })
         }
         item {
             Text(
@@ -272,9 +273,13 @@ private fun StatusLine(label: String, ok: Boolean, value: String) {
 }
 
 @Composable
-private fun ProjectCard(p: ScriptProject, onToggle: () -> Unit) {
+private fun ProjectCard(p: ScriptProject, onOpen: () -> Unit, onToggle: () -> Unit) {
     val progress = if (p.dailyQuota == 0) 0f else p.todayRuns.toFloat() / p.dailyQuota
-    GlowCard(accent = p.accent, padding = 14.dp) {
+    GlowCard(
+        accent = p.accent,
+        padding = 14.dp,
+        modifier = Modifier.clickable { onOpen() }
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
