@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 19,
-    "versionName": "0.5.2",
-    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.5.2.apk",
-    "md5": "5ac85eb4a66f428569d60819e99d318e",
-    "size": 16623074,
-    "notes": "壳加保险：脚本异常退出后自动重启（最多2次，人点的停不重启，无障碍没了不重启）；新增智能退一步 ui.smartBack（挽留弹窗点坚持离开、推广页点左上角箭头、其余才用系统返回）；新增 ui.waitLoad 页面防抖等待",
+    "versionCode": 20,
+    "versionName": "0.5.3",
+    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.5.3.apk",
+    "md5": "e0a547c38aef1c2d7eed78da0e2e5fae",
+    "size": 16625206,
+    "notes": "状态条结束后常驻；坐标越界不再停脚本；点击文本提前",
     "force": false
   },
   "projects": [
