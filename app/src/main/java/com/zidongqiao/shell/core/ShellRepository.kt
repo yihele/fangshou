@@ -114,7 +114,7 @@ class ShellRepository(private val appContext: Context) {
                 todayRuns = old?.todayRuns ?: 0,
                 dailyQuota = if (d.quota > 0) d.quota else 100,
                 successRate = old?.successRate ?: 100,
-                lastSync = old?.lastSync ?: "刚刚",
+                lastSync = old?.lastSync ?: "刚刚同步",
                 accent = parseColor(d.accent, Palette.Primary),
                 desc = d.desc,
                 pendingUpdate = remoteVer > localVer,

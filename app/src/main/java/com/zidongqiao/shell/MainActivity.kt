@@ -1,11 +1,17 @@
 package com.zidongqiao.shell
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
@@ -93,6 +99,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** LocalContext 常常是包了一层的 ContextWrapper，顺着 baseContext 找到真正的 Activity */
+private fun Context.findActivity(): Activity? {
+    var c: Context = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
 private enum class Tab(val label: String, val icon: ImageVector) {
     CONSOLE("控制台", Icons.Rounded.SpaceDashboard),
     SCRIPTS("脚本", Icons.Rounded.Extension),
@@ -119,6 +135,25 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
 
     var showDump by remember { mutableStateOf(false) }
     var grabOn by remember { mutableStateOf(FloatGrab.isOn(ctx)) }
+
+    // 返回键：子页面逐层退回，主界面连按两次才退出
+    val lastBack = remember { LongArray(1) }
+    BackHandler {
+        when {
+            showDump -> showDump = false
+            openedId != null -> openedId = null
+            tab != Tab.CONSOLE -> tab = Tab.CONSOLE
+            else -> {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastBack[0] <= 2000) {
+                    ctx.findActivity()?.finish()
+                } else {
+                    lastBack[0] = now
+                    Toast.makeText(ctx, "再按一次退出", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     Box(
         Modifier

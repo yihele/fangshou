@@ -206,7 +206,7 @@ private fun OverviewCard(project: ScriptProject) {
                     PulseDot(project.state.color, size = 6.dp, animated = project.state == RunState.RUNNING)
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        "脚本 ${project.scriptVersion} · ${project.lastSync}同步",
+                        "脚本 ${project.scriptVersion} · ${project.lastSync}",
                         color = Palette.TextFaint,
                         fontSize = 10.5.sp
                     )
