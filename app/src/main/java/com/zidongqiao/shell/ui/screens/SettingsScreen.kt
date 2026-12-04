@@ -55,7 +55,10 @@ fun SettingsScreen(
     waitMin: Int,
     waitMax: Int,
     onWaitChange: (Int, Int) -> Unit,
-    onOpenSteps: () -> Unit
+    onOpenSteps: () -> Unit,
+    accessibilityOn: Boolean,
+    onOpenAccessibility: () -> Unit,
+    onIgnoreBattery: () -> Unit
 ) {
     var autoCheck by remember { mutableStateOf(true) }
     var wifiOnly by remember { mutableStateOf(true) }
@@ -113,6 +116,49 @@ fun SettingsScreen(
                         Text("查看已抓取的控件树", color = Palette.Text, fontSize = 13.5.sp)
                         Spacer(Modifier.height(2.dp))
                         Text("抓完自动传云端，本地也留一份", color = Palette.TextFaint, fontSize = 10.5.sp)
+                    }
+                    Text("›", color = Palette.TextDim, fontSize = 16.sp)
+                }
+            }
+        }
+
+        item { SectionHeader("保活") }
+        item {
+            GlowCard(accent = if (accessibilityOn) Palette.Primary else Palette.Danger, padding = 0.dp) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenAccessibility() }
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (accessibilityOn) "无障碍服务已开启" else "无障碍服务已关闭",
+                            color = if (accessibilityOn) Palette.Text else Palette.Danger,
+                            fontSize = 13.5.sp
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            if (accessibilityOn) "点这里去系统设置里查看" else "被系统关掉后脚本无法运行，点这里重新打开",
+                            color = Palette.TextFaint,
+                            fontSize = 10.5.sp
+                        )
+                    }
+                    Text("›", color = Palette.TextDim, fontSize = 16.sp)
+                }
+                RowDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onIgnoreBattery() }
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("关闭电池优化", color = Palette.Text, fontSize = 13.5.sp)
+                        Spacer(Modifier.height(2.dp))
+                        Text("不关的话，系统省电时会把脚本连带进程一起清掉", color = Palette.TextFaint, fontSize = 10.5.sp)
                     }
                     Text("›", color = Palette.TextDim, fontSize = 16.sp)
                 }

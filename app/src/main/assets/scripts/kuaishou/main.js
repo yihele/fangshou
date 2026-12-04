@@ -370,6 +370,9 @@ function run() {
     var done = 0;
     var miss = 0;   // 连续失败次数，连着 3 次才认输，不因为一次没回任务页就停
     for (var n = 1; n <= total; n++) {
+        // 单轮里出什么错都不许把整个脚本带走：
+        // 记一条日志、歇 3 秒、进下一轮。真正连续失败多次才停（下面用 miss 计数）
+        try {
         if (!ui.ready()) {
             ui.log("无障碍断了，停");
             break;
@@ -441,6 +444,12 @@ function run() {
 
         // 回到任务页后停 0~5 秒，下一轮重新点「领福利」再开一次广告
         ui.sleep(ui.rand(0, 6) * 1000);
+        } catch (e) {
+            ui.log("第 " + n + " 轮出错：" + e + "，歇 3 秒继续");
+            toast("第 " + n + " 轮出错，继续");
+            ui.sleep(3000);
+            continue;
+        }
     }
 
     toast("脚本结束，成功 " + done + " 轮");

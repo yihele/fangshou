@@ -310,6 +310,26 @@ class ShellRepository(private val appContext: Context) {
         log(LogLevel.INFO, "抓取", msg)
     }
 
+    /**
+     * 无障碍被系统收走时由保活服务回调，一个进程只报一次。
+     *
+     * 只做三件事：把还在跑的脚本停掉、把项目状态改成异常、写一条说得清的日志。
+     * 界面原来会一直显示「运行中」，实际上什么都读不到，那样比报错更耽误事。
+     */
+    fun onAccessibilityLost() {
+        engine.running.value.toList().forEach { engine.stop(it) }
+        log(
+            LogLevel.ERR,
+            "保活",
+            "无障碍服务已被系统关闭，脚本已停。这是系统收回权限，App 自己开不回来，" +
+                "要去系统设置 → 无障碍 里重新打开"
+        )
+        _projects.value = _projects.value.map { p ->
+            if (p.state == RunState.RUNNING) p.copy(state = RunState.ERROR) else p
+        }
+        syncShell()
+    }
+
     private fun log(level: LogLevel, source: String, message: String) {
         _logs.value = (
             listOf(LogLine(fmt.format(Date()), level, source, message)) + _logs.value

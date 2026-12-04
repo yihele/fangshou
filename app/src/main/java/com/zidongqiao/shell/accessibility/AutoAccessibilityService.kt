@@ -38,6 +38,9 @@ class AutoAccessibilityService : AccessibilityService() {
         } catch (t: Throwable) {
             // 悬浮球起不来不能影响服务本身
         }
+        // 无障碍连上的这一刻把前台服务拉起来，给进程一个前台身份，降低被系统清理的概率。
+        // 放在这里而不是 App.onCreate：此时进程有系统绑定的服务，不受后台启动前台服务的限制
+        KeepAliveService.start(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

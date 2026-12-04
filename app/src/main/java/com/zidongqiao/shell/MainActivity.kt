@@ -88,6 +88,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // 保活通知要用通知权限（Android 13 起是运行时权限），没有它通知栏那条提示不显示
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            try {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
+            } catch (t: Throwable) {
+                // 拒了也不影响脚本，只是看不到那条保活通知
+            }
+        }
         setContent {
             ZidongQiaoTheme {
                 Root(
@@ -103,6 +114,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         repo.syncShell()
+        // 界面在前台时启动前台服务不受限制，这里补一刀：
+        // 万一无障碍服务那边的启动被系统拦了，打开一次应用也能把保活挂上
+        com.zidongqiao.shell.accessibility.KeepAliveService.start(this)
     }
 }
 
@@ -257,6 +271,44 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
                                         ctx.startActivity(i)
                                     } catch (t: Throwable) {
                                         // 起不来就算了，别崩
+                                    }
+                                },
+                                accessibilityOn = shell.accessibilityOn,
+                                onOpenAccessibility = {
+                                    // 掉了只能人自己回去开，应用没有任何办法程序化打开它
+                                    try {
+                                        ctx.startActivity(
+                                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    } catch (t: Throwable) {
+                                        Toast.makeText(ctx, "打不开无障碍设置页", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                onIgnoreBattery = {
+                                    // 先试「忽略电池优化」的授权弹窗，被 ROM 拦了就退回应用详情页
+                                    val ok = try {
+                                        ctx.startActivity(
+                                            Intent(
+                                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                                android.net.Uri.parse("package:${ctx.packageName}")
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                        true
+                                    } catch (t: Throwable) {
+                                        false
+                                    }
+                                    if (!ok) {
+                                        try {
+                                            ctx.startActivity(
+                                                Intent(
+                                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                    android.net.Uri.parse("package:${ctx.packageName}")
+                                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        } catch (t: Throwable) {
+                                            Toast.makeText(ctx, "打不开设置页", Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 }
                             )
