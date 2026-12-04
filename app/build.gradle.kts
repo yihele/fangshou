@@ -20,8 +20,8 @@ android {
         applicationId = "com.zidongqiao.shell"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         buildConfigField("String", "GITEE_TOKEN", "\"$giteeToken\"")
     }
@@ -71,4 +71,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // 脚本运行时。Rhino 是纯 Java 实现，能在 Android 上解释执行 ES6，
+    // 不需要 dex 热更、不需要插件化。体积约 2MB，一次性成本。
+    implementation("org.mozilla:rhino:1.7.14")
 }

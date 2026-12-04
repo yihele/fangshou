@@ -45,9 +45,27 @@ class ShellRepository(private val appContext: Context) {
     private val _update = MutableStateFlow<ShellRelease?>(null)
     val update: StateFlow<ShellRelease?> = _update.asStateFlow()
 
+    /** 脚本运行时。一个项目一条线程，真实运行状态回灌到界面 */
+    val engine: JsEngine = JsEngine(appContext) { level, source, msg ->
+        scope.launch { log(parseLevel(level), source, msg) }
+    }
+
     init {
+        ScriptStore.seedFromAssets(appContext)
         syncShell()
-        startTicker()
+        // 界面上的运行状态只认引擎的真实状态，不靠人工改
+        scope.launch {
+            engine.running.collect { set ->
+                _projects.value = _projects.value.map { p ->
+                    when {
+                        p.id in set && p.state != RunState.RUNNING -> p.copy(state = RunState.RUNNING)
+                        p.id !in set && p.state == RunState.RUNNING -> p.copy(state = RunState.PAUSED)
+                        else -> p
+                    }
+                }
+                syncShell()
+            }
+        }
         scope.launch { refreshFromCloud(silent = true) }
     }
 
@@ -156,20 +174,24 @@ class ShellRepository(private val appContext: Context) {
     }
 
     fun toggleProject(id: String) {
-        _projects.value = _projects.value.map { p ->
-            if (p.id != id) p else p.copy(
-                state = if (p.state == RunState.RUNNING) RunState.PAUSED else RunState.RUNNING
-            )
+        val p = _projects.value.firstOrNull { it.id == id } ?: return
+
+        // 正在跑 → 停
+        if (engine.isRunning(id)) {
+            engine.stop(id)
+            return
         }
-        val target = _projects.value.firstOrNull { it.id == id }
-        if (target != null) {
-            log(
-                if (target.state == RunState.RUNNING) LogLevel.OK else LogLevel.WARN,
-                target.name,
-                if (target.state == RunState.RUNNING) "脚本已启动，等待目标页面" else "脚本已暂停"
-            )
+
+        // 启动前的三道检查，任何一道不过都不启动
+        if (!isAccessibilityEnabled()) {
+            log(LogLevel.WARN, p.name, "无障碍服务没开，先去系统设置里打开")
+            return
         }
-        syncShell()
+        if (!ScriptStore.hasScript(appContext, id)) {
+            log(LogLevel.ERR, p.name, "这个项目还没有脚本（本地无 main.js）")
+            return
+        }
+        engine.start(id)
     }
 
     fun checkUpdate(onDone: (String) -> Unit = {}) {
@@ -191,30 +213,12 @@ class ShellRepository(private val appContext: Context) {
             ).take(200)
     }
 
-    /** 演示心跳：接真引擎后删掉 */
-    private fun startTicker() {
-        scope.launch {
-            val phrases = listOf(
-                "节点刷新完成" to LogLevel.INFO,
-                "命中广告按钮，已点击" to LogLevel.OK,
-                "倒计时 5s，等待关闭" to LogLevel.INFO,
-                "页面结构变化，走坐标兜底" to LogLevel.WARN,
-                "本次任务完成，进入间隔" to LogLevel.OK
-            )
-            while (true) {
-                delay(6000)
-                val running = _projects.value.filter { it.state == RunState.RUNNING }
-                if (running.isEmpty()) continue
-                val p = running.random()
-                val (msg, level) = phrases.random()
-                log(level, p.name, msg)
-                _projects.value = _projects.value.map {
-                    if (it.id == p.id) it.copy(todayRuns = (it.todayRuns + 1).coerceAtMost(it.dailyQuota))
-                    else it
-                }
-                syncShell()
-            }
-        }
+    /** 引擎回写日志时把字符串级别转成枚举 */
+    private fun parseLevel(s: String): LogLevel = when (s.uppercase()) {
+        "OK" -> LogLevel.OK
+        "WARN" -> LogLevel.WARN
+        "ERR" -> LogLevel.ERR
+        else -> LogLevel.INFO
     }
 
     // ---------------- 兜底数据 ----------------
