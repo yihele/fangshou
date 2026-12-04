@@ -99,9 +99,14 @@ fun ProjectDetailScreen(
                     maxLines = 1
                 )
                 Text(
-                    project.pkg.ifBlank { "未配置包名" },
+                    // 一个项目可以挂多个包名，用 | 分隔，展示时拆开
+                    project.pkg.split('|')
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                        .ifBlank { "未配置包名" },
                     color = Palette.TextFaint,
                     fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
                     fontFamily = FontFamily.Monospace
                 )
             }

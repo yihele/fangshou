@@ -271,11 +271,11 @@ class ShellRepository(private val appContext: Context) {
     /** 清单拉不到时显示的默认项目，保证首装离线也有东西看 */
     private fun defaultProjects() = listOf(
         ScriptProject(
-            id = "kuaishou", name = "快手极速版 · 看广告", badge = "快手",
-            pkg = "com.kuaishou.nebula", scriptVersion = "待同步",
+            id = "kuaishou", name = "快手 · 看广告", badge = "快手",
+            pkg = "com.smile.gifmaker|com.kuaishou.nebula", scriptVersion = "待同步",
             state = RunState.IDLE, todayRuns = 0, dailyQuota = 120, successRate = 100,
             lastSync = "未同步", accent = Palette.Primary,
-            desc = "自动翻宝箱、关广告、循环下一轮"
+            desc = "主版和极速版通用，翻宝箱、看广告、循环下一轮"
         ),
         ScriptProject(
             id = "fudai", name = "福袋 · 直播间抢包", badge = "福袋",
