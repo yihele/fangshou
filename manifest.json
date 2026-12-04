@@ -11,10 +11,10 @@
   "projects": [
     {
       "id": "kuaishou",
-      "name": "快手极速版 · 看广告",
+      "name": "快手 · 看广告",
       "badge": "快手",
-      "pkg": "com.kuaishou.nebula",
-      "desc": "自动翻宝箱、关广告、循环下一轮",
+      "pkg": "com.smile.gifmaker|com.kuaishou.nebula",
+      "desc": "主版和极速版通用，翻宝箱、看广告、循环下一轮",
       "accent": "#3DDC97",
       "quota": 120,
       "enabled": true,
