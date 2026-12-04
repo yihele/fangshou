@@ -1,5 +1,9 @@
 package com.zidongqiao.shell.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,6 +47,7 @@ fun LogsScreen(
 ) {
     val errors = logs.count { it.level == LogLevel.ERR }
     val okCount = logs.count { it.level == LogLevel.OK }
+    val ctx = LocalContext.current
 
     LazyColumn(
         Modifier.fillMaxWidth(),
@@ -63,6 +69,29 @@ fun LogsScreen(
                     )
                     Text("最近 ${logs.size} 条 · 实时", color = Palette.TextFaint, fontSize = 11.sp)
                 }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Palette.SurfaceHi)
+                        .border(1.dp, Palette.Border, RoundedCornerShape(10.dp))
+                        .clickable {
+                            // 屏幕上是倒序的，复制出去按时间正序排，读起来顺
+                            val text = logs.reversed().joinToString("\n") { l ->
+                                "${l.time}  ${l.level.tag}  ${l.source}  ${l.message}"
+                            }
+                            try {
+                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("fangshou-log", text))
+                                Toast.makeText(ctx, "已复制 ${logs.size} 条日志", Toast.LENGTH_SHORT).show()
+                            } catch (t: Throwable) {
+                                Toast.makeText(ctx, "复制失败", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text("复制", color = Palette.Primary, fontSize = 12.sp)
+                }
+                Spacer(Modifier.width(8.dp))
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(10.dp))

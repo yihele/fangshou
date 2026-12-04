@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -188,7 +189,9 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
                 )
             )
     ) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        // 整个界面统一让出键盘高度。Activity 开了 edge-to-edge，
+        // 清单里的 adjustResize 不生效，只能在这里自己处理，否则输入框会被键盘盖住
+        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             val opened = projects.firstOrNull { it.id == openedId }
             Box(Modifier.weight(1f)) {
                 when {

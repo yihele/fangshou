@@ -20,8 +20,8 @@ android {
         applicationId = "com.zidongqiao.shell"
         minSdk = 24
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.4.6"
+        versionCode = 14
+        versionName = "0.4.7"
 
         buildConfigField("String", "GITEE_TOKEN", "\"$giteeToken\"")
     }

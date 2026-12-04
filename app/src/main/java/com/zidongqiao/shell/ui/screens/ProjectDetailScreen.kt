@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -31,11 +34,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -56,6 +61,7 @@ import com.zidongqiao.shell.ui.components.PulseDot
 import com.zidongqiao.shell.ui.components.SectionHeader
 import com.zidongqiao.shell.ui.components.TagPill
 import com.zidongqiao.shell.ui.theme.Palette
+import kotlinx.coroutines.launch
 
 /**
  * 单个项目的详情。参数表单完全由清单里的 params 决定，
@@ -67,6 +73,8 @@ fun ProjectDetailScreen(
     onBack: () -> Unit,
     onToggle: () -> Unit
 ) {
+    // 键盘让位统一在 MainActivity 根布局处理，这里不再单独加 imePadding，
+    // 否则会叠加两遍，内容被顶得太高
     Column(Modifier.fillMaxSize()) {
         // 顶栏
         Row(
@@ -243,6 +251,7 @@ private fun Mini(value: String, label: String) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ParamRow(projectId: String, def: ParamDef) {
     val ctx = LocalContext.current
@@ -283,6 +292,10 @@ private fun ParamRow(projectId: String, def: ParamDef) {
 
                 else -> {
                     val numeric = def.type == "number"
+                    // 键盘弹起来后这个输入框可能落到键盘后面，
+                    // 拿到焦点就主动把自己滚到可见区域
+                    val bring = remember { BringIntoViewRequester() }
+                    val scope = rememberCoroutineScope()
                     Box(
                         Modifier
                             .width(if (numeric) 96.dp else 132.dp)
@@ -308,7 +321,12 @@ private fun ParamRow(projectId: String, def: ParamDef) {
                                 keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text
                             ),
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(Palette.Primary),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { st ->
+                                    if (st.isFocused) scope.launch { bring.bringIntoView() }
+                                }
+                                .bringIntoViewRequester(bring)
                         )
                     }
                 }
