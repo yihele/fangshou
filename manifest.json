@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 17,
-    "versionName": "0.5.0",
-    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.5.0.apk",
-    "md5": "9dc8f594ef79ed846afce00d9c77de4c",
-    "size": 16609126,
-    "notes": "下载完成并校验通过后直接调起系统安装器，不再需要手动点「安装」",
+    "versionCode": 18,
+    "versionName": "0.5.1",
+    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.5.1.apk",
+    "md5": "7b7727ad10090fec5d31f01682f9eccf",
+    "size": 16618546,
+    "notes": "加前台服务保活（常驻通知，降低被系统清理概率）；无障碍被系统关闭时立刻写日志并停脚本，不再假装运行中；设置页加「无障碍设置」「关闭电池优化」入口",
     "force": false
   },
   "projects": [
