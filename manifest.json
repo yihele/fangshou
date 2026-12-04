@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 10,
-    "versionName": "0.4.3",
-    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.4.3.apk",
-    "md5": "d307489a4cfbe6ab70d1d50258b242ad",
-    "size": 16581918,
-    "notes": "启动脚本时自动把目标 App 拉到前台；前台包名改读活动窗口",
+    "versionCode": 11,
+    "versionName": "0.4.4",
+    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.4.4.apk",
+    "md5": "ee4a0aeb39738c49d802472fccff02cb",
+    "size": 16593586,
+    "notes": "启动前弹框选快手/快手极速版/抖音/抖音极速版，不再自动拉 App；抖音项目挂上极速版包名",
     "force": false
   },
   "projects": [
