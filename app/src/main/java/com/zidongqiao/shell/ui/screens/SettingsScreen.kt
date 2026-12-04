@@ -38,7 +38,13 @@ import com.zidongqiao.shell.ui.components.SectionHeader
 import com.zidongqiao.shell.ui.theme.Palette
 
 @Composable
-fun SettingsScreen(appVersion: String) {
+fun SettingsScreen(
+    appVersion: String,
+    grabOn: Boolean,
+    grabReady: Boolean,
+    onGrabChange: (Boolean) -> Unit,
+    onOpenDump: () -> Unit
+) {
     var autoCheck by remember { mutableStateOf(true) }
     var wifiOnly by remember { mutableStateOf(true) }
     var jitter by remember { mutableStateOf(true) }
@@ -74,10 +80,37 @@ fun SettingsScreen(appVersion: String) {
             }
         }
 
+        item { SectionHeader("控件抓取") }
+        item {
+            GlowCard(accent = Palette.Primary, padding = 0.dp) {
+                SettingSwitch(
+                    "悬浮抓取球",
+                    if (grabReady) "任何界面都能点一下把控件树导出来" else "需要先开启无障碍服务",
+                    grabOn,
+                    onGrabChange
+                )
+                RowDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenDump() }
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("查看已抓取的控件树", color = Palette.Text, fontSize = 13.5.sp)
+                        Spacer(Modifier.height(2.dp))
+                        Text("抓完自动传云端，本地也留一份", color = Palette.TextFaint, fontSize = 10.5.sp)
+                    }
+                    Text("›", color = Palette.TextDim, fontSize = 16.sp)
+                }
+            }
+        }
+
         item { SectionHeader("更新") }
         item {
             GlowCard(accent = Palette.Accent, padding = 0.dp) {
-                SettingValue("通道地址", "dav.jianguoyun.com/…/qiao")
+                SettingValue("分发通道", "gitee.com/yihele/fangshou · dist")
                 RowDivider()
                 SettingSwitch("启动时自动检查", "打开应用即比对版本清单", autoCheck) { autoCheck = it }
                 RowDivider()

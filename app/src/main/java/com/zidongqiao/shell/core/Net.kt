@@ -146,4 +146,32 @@ object Net {
     } catch (e: Exception) {
         ""
     }
+
+    /**
+     * 发 JSON 请求（目前用于往 Gitee 写文件）。
+     * 返回响应正文，HTTP 非 2xx 也返回正文（调用方要检查内容），网络异常返回 null。
+     */
+    fun postJson(url: String, body: String, method: String = "POST", timeout: Int = 30000): String? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = URL(url).openConnection() as HttpURLConnection
+            conn.requestMethod = method
+            conn.doOutput = true
+            conn.connectTimeout = timeout
+            conn.readTimeout = timeout
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("User-Agent", UA)
+            conn.setRequestProperty("Content-Type", "application/json;charset=UTF-8")
+            val t = BuildConfig.GITEE_TOKEN
+            if (t.isNotEmpty()) conn.setRequestProperty("Authorization", "Bearer $t")
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            stream?.use { it.readBytes().toString(Charsets.UTF_8) }
+        } catch (e: Exception) {
+            null
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
+        }
+    }
 }

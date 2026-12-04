@@ -49,12 +49,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zidongqiao.shell.accessibility.AutoAccessibilityService
+import com.zidongqiao.shell.accessibility.FloatGrab
 import com.zidongqiao.shell.core.Net
 import com.zidongqiao.shell.core.SelfUpdater
 import com.zidongqiao.shell.core.ShellRepository
 import com.zidongqiao.shell.ui.components.HairLine
 import com.zidongqiao.shell.ui.components.UpdateDialog
 import com.zidongqiao.shell.ui.screens.ConsoleScreen
+import com.zidongqiao.shell.ui.screens.DumpScreen
 import com.zidongqiao.shell.ui.screens.LogsScreen
 import com.zidongqiao.shell.ui.screens.ProjectDetailScreen
 import com.zidongqiao.shell.ui.screens.ScriptsScreen
@@ -114,6 +117,9 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
     val scope = rememberCoroutineScope()
     val main = remember { Handler(Looper.getMainLooper()) }
 
+    var showDump by remember { mutableStateOf(false) }
+    var grabOn by remember { mutableStateOf(FloatGrab.isOn(ctx)) }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -128,14 +134,14 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             val opened = projects.firstOrNull { it.id == openedId }
             Box(Modifier.weight(1f)) {
-                if (opened != null) {
-                    ProjectDetailScreen(
+                when {
+                    showDump -> DumpScreen(onBack = { showDump = false })
+                    opened != null -> ProjectDetailScreen(
                         project = opened,
                         onBack = { openedId = null },
                         onToggle = { repo.toggleProject(opened.id) }
                     )
-                } else {
-                    Crossfade(targetState = tab, animationSpec = tween(220), label = "tab") { current ->
+                    else -> Crossfade(targetState = tab, animationSpec = tween(220), label = "tab") { current ->
                         when (current) {
                             Tab.CONSOLE -> ConsoleScreen(
                                 shell = shell,
@@ -156,12 +162,25 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
 
                             Tab.LOGS -> LogsScreen(logs = logs, onClear = { repo.clearLogs() })
 
-                            Tab.SETTINGS -> SettingsScreen(appVersion = shell.appVersion)
+                            Tab.SETTINGS -> SettingsScreen(
+                                appVersion = shell.appVersion,
+                                grabOn = grabOn,
+                                grabReady = shell.accessibilityOn,
+                                onGrabChange = { want ->
+                                    val svc = AutoAccessibilityService.instance
+                                    if (svc != null) {
+                                        grabOn = FloatGrab.setEnabled(svc, want)
+                                    } else {
+                                        grabOn = false
+                                    }
+                                },
+                                onOpenDump = { showDump = true }
+                            )
                         }
                     }
                 }
             }
-            if (opened == null) {
+            if (opened == null && !showDump) {
                 BottomBar(current = tab, onSelect = { tab = it })
             }
         }

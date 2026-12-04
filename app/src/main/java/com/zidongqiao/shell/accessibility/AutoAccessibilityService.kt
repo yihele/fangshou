@@ -19,6 +19,12 @@ class AutoAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        // 上次关掉之前是开着的，就自动恢复抓取球
+        try {
+            FloatGrab.restore(this)
+        } catch (t: Throwable) {
+            // 悬浮球起不来不能影响服务本身
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

@@ -99,12 +99,17 @@ class ShellRepository(private val appContext: Context) {
         val next = manifest.projects.map { d ->
             val old = previous[d.id]
             val remoteVer = d.script?.ver ?: 0
+            val localVer = ScriptStore.currentVer(appContext, d.id)
             ScriptProject(
                 id = d.id,
                 name = d.name,
                 badge = d.badge,
                 pkg = d.pkg,
-                scriptVersion = if (remoteVer > 0) "v$remoteVer" else "未配置",
+                scriptVersion = when {
+                    localVer > 0 -> "v$localVer"
+                    remoteVer > 0 -> "待更新 v$remoteVer"
+                    else -> "未配置"
+                },
                 state = old?.state ?: RunState.IDLE,
                 todayRuns = old?.todayRuns ?: 0,
                 dailyQuota = if (d.quota > 0) d.quota else 100,
@@ -112,7 +117,7 @@ class ShellRepository(private val appContext: Context) {
                 lastSync = old?.lastSync ?: "刚刚",
                 accent = parseColor(d.accent, Palette.Primary),
                 desc = d.desc,
-                pendingUpdate = old == null || (old.scriptVerInt < remoteVer),
+                pendingUpdate = remoteVer > localVer,
                 scriptVerInt = remoteVer,
                 scriptUrl = d.script?.url.orEmpty(),
                 scriptMd5 = d.script?.md5.orEmpty(),
@@ -138,9 +143,44 @@ class ShellRepository(private val appContext: Context) {
             }
         }
         syncShell()
+        syncScripts(next)
     }
 
-    /** 用户点了「稍后」 */
+    /**
+     * 清单里带了脚本包的项目，逐个比对版本并静默更新。
+     * 正在跑的项目跳过，运行中换掉 main.js 会让逻辑前后不一致。
+     */
+    private fun syncScripts(list: List<ScriptProject>) {
+        scope.launch(Dispatchers.IO) {
+            for (p in list) {
+                if (p.scriptUrl.isBlank()) continue
+                if (engine.isRunning(p.id)) continue
+
+                val pkg = ScriptPkg(
+                    ver = p.scriptVerInt,
+                    url = p.scriptUrl,
+                    md5 = p.scriptMd5,
+                    sig = p.scriptSig
+                )
+                val cur = ScriptStore.currentVer(appContext, p.id)
+                when (val r = ScriptUpdater.update(appContext, p.id, pkg, cur)) {
+                    is ScriptUpdater.Result.Done -> withContext(Dispatchers.Main) {
+                        _projects.value = _projects.value.map {
+                            if (it.id == p.id) it.copy(scriptVersion = "v${r.ver}", pendingUpdate = false)
+                            else it
+                        }
+                        log(LogLevel.OK, p.name, "脚本已更新到 v${r.ver}")
+                    }
+
+                    is ScriptUpdater.Result.Failed -> withContext(Dispatchers.Main) {
+                        log(LogLevel.ERR, p.name, "脚本更新失败：${r.msg}")
+                    }
+
+                    else -> Unit
+                }
+            }
+        }
+    }
     fun dismissUpdate() {
         _update.value?.let { sh ->
             if (!sh.force) _update.value = null
@@ -205,6 +245,11 @@ class ShellRepository(private val appContext: Context) {
 
     fun clearLogs() {
         _logs.value = emptyList()
+    }
+
+    /** 壳级模块（悬浮抓取球、dump 上传）往日志页写东西的入口 */
+    fun appendShellLog(msg: String) {
+        log(LogLevel.INFO, "抓取", msg)
     }
 
     private fun log(level: LogLevel, source: String, message: String) {

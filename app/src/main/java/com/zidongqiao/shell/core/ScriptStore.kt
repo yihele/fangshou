@@ -12,6 +12,7 @@ import java.io.File
 object ScriptStore {
 
     private const val SEED_VERSION = "seed_ver"
+    private const val SP_VER = "script_ver"
 
     fun scriptRoot(ctx: Context): File = File(ctx.filesDir, "scripts")
 
@@ -19,6 +20,15 @@ object ScriptStore {
 
     fun hasScript(ctx: Context, projectId: String): Boolean =
         File(scriptDir(ctx, projectId), "main.js").exists()
+
+    /** 本地已装的脚本包版本号，没装过是 0 */
+    fun currentVer(ctx: Context, projectId: String): Int =
+        ctx.getSharedPreferences(SP_VER, Context.MODE_PRIVATE).getInt(projectId, 0)
+
+    fun setVer(ctx: Context, projectId: String, ver: Int) {
+        ctx.getSharedPreferences(SP_VER, Context.MODE_PRIVATE)
+            .edit().putInt(projectId, ver).apply()
+    }
 
     /**
      * 把安装包里内置的示例脚本铺到本地。
