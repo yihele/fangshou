@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -132,23 +135,62 @@ fun SettingsScreen(
                             fontSize = 10.5.sp
                         )
                     }
-                    Text(
-                        if (recordProject.isBlank()) "未选" else
-                            (projectNames.firstOrNull { it.first == recordProject }?.second ?: recordProject),
-                        color = if (recordProject.isBlank()) Palette.Warn else Palette.Primary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(Palette.SurfaceHi)
-                            .clickable {
-                                if (projectNames.isEmpty()) return@clickable
-                                val idx = projectNames.indexOfFirst { it.first == recordProject }
-                                val next = projectNames[(idx + 1) % projectNames.size].first
-                                onPickProject(next)
+                    var picking by remember { mutableStateOf(false) }
+                    Box {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Palette.SurfaceHi)
+                                .clickable {
+                                    if (projectNames.isEmpty()) return@clickable
+                                    picking = true
+                                }
+                                .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
+                        ) {
+                            Text(
+                                if (recordProject.isBlank()) "未选" else
+                                    (projectNames.firstOrNull { it.first == recordProject }?.second
+                                        ?: recordProject),
+                                color = if (recordProject.isBlank()) Palette.Warn else Palette.Primary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                modifier = Modifier.widthIn(max = 130.dp)
+                            )
+                            Text(
+                                " ▾",
+                                color = if (recordProject.isBlank()) Palette.Warn else Palette.Primary,
+                                fontSize = 10.sp
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = picking,
+                            onDismissRequest = { picking = false },
+                            modifier = Modifier.background(Palette.SurfaceHi)
+                        ) {
+                            if (projectNames.isEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("清单里还没有项目", color = Palette.TextFaint, fontSize = 12.sp) },
+                                    onClick = { picking = false }
+                                )
                             }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
+                            projectNames.forEach { (id, name) ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            name,
+                                            color = if (id == recordProject) Palette.Primary else Palette.Text,
+                                            fontSize = 12.5.sp
+                                        )
+                                    },
+                                    onClick = {
+                                        onPickProject(id)
+                                        picking = false
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
                 RowDivider()
                 Row(
