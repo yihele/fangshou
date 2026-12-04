@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 20,
-    "versionName": "0.5.3",
-    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.5.3.apk",
-    "md5": "e0a547c38aef1c2d7eed78da0e2e5fae",
-    "size": 16625206,
-    "notes": "状态条结束后常驻；坐标越界不再停脚本；点击文本提前",
+    "versionCode": 21,
+    "versionName": "0.5.4",
+    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.5.4.apk",
+    "md5": "c3bd055913c08add24a862a8f0e57030",
+    "size": 16626106,
+    "notes": "开无障碍后自动回主界面",
     "force": false
   },
   "projects": [
