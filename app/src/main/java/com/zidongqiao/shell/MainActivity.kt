@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zidongqiao.shell.accessibility.AutoAccessibilityService
 import com.zidongqiao.shell.accessibility.FloatGrab
+import com.zidongqiao.shell.accessibility.FloatPick
 import com.zidongqiao.shell.core.Net
 import com.zidongqiao.shell.core.SelfUpdater
 import com.zidongqiao.shell.core.ShellRepository
@@ -68,6 +69,7 @@ import com.zidongqiao.shell.ui.screens.LogsScreen
 import com.zidongqiao.shell.ui.screens.ProjectDetailScreen
 import com.zidongqiao.shell.ui.screens.ScriptsScreen
 import com.zidongqiao.shell.ui.screens.SettingsScreen
+import com.zidongqiao.shell.ui.screens.StepScreen
 import com.zidongqiao.shell.ui.theme.Palette
 import com.zidongqiao.shell.ui.theme.ZidongQiaoTheme
 import kotlinx.coroutines.Dispatchers
@@ -135,6 +137,9 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
 
     var showDump by remember { mutableStateOf(false) }
     var grabOn by remember { mutableStateOf(FloatGrab.isOn(ctx)) }
+    var recProject by remember { mutableStateOf(FloatPick.targetProject(ctx)) }
+    var waitMin by remember { mutableStateOf(FloatGrab.waitRange(ctx).first) }
+    var waitMax by remember { mutableStateOf(FloatGrab.waitRange(ctx).second) }
 
     // 返回键：子页面逐层退回，主界面连按两次才退出
     val lastBack = remember { LongArray(1) }
@@ -209,7 +214,31 @@ private fun Root(repo: ShellRepository, onOpenAccessibility: () -> Unit) {
                                         grabOn = false
                                     }
                                 },
-                                onOpenDump = { showDump = true }
+                                onOpenDump = { showDump = true },
+                                recordProject = recProject,
+                                projectNames = projects.map { it.id to it.name },
+                                onPickProject = { id ->
+                                    recProject = id
+                                    FloatPick.setTargetProject(ctx, id)
+                                },
+                                waitMin = waitMin,
+                                waitMax = waitMax,
+                                onWaitChange = { lo, hi ->
+                                    val lo2 = lo.coerceAtLeast(0)
+                                    val hi2 = hi.coerceAtLeast(lo2)
+                                    waitMin = lo2
+                                    waitMax = hi2
+                                    FloatGrab.setWaitRange(ctx, lo2, hi2)
+                                },
+                                onOpenSteps = {
+                                    try {
+                                        val i = Intent(ctx, StepScreen::class.java)
+                                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        ctx.startActivity(i)
+                                    } catch (t: Throwable) {
+                                        // 起不来就算了，别崩
+                                    }
+                                }
                             )
                         }
                     }

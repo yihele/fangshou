@@ -8,6 +8,19 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlin.random.Random
 
+/** 准星反查的结果 */
+data class HitNode(
+    val text: String,
+    val desc: String,
+    val cls: String,
+    val bounds: Rect,
+    val clickableBounds: Rect,
+    val hasClickable: Boolean
+) {
+    /** 用来定位的名字：优先 text，没文本就用 desc */
+    val label: String get() = text.ifEmpty { desc }
+}
+
 /**
  * 执行层。壳里唯一真正碰界面的地方，脚本通过 [com.zidongqiao.shell.bridge.ScriptBridge] 调用。
  *
@@ -62,9 +75,94 @@ class AutoAccessibilityService : AccessibilityService() {
         return root.findAccessibilityNodeInfosByViewId(id)?.firstOrNull()
     }
 
-    /** 文本批量匹配，脚本写多套选择器兜底时用 */
+    /** 按文本批量匹配，脚本写多套选择器兜底时用 */
     fun findFirst(vararg texts: String): AccessibilityNodeInfo? =
         texts.firstNotNullOfOrNull { findByText(it) }
+
+    /** 按文本收集全部匹配节点，脚本按屏幕位置自己挑 */
+    fun findAllByText(text: String, contains: Boolean = true): List<AccessibilityNodeInfo> {
+        val root = rootInActiveWindow ?: return emptyList()
+        val exact = !contains
+        return collect(root).filter { node ->
+            val t = node.text?.toString().orEmpty()
+            val d = node.contentDescription?.toString().orEmpty()
+            if (exact) t == text || d == text else t.contains(text) || d.contains(text)
+        }.toList()
+    }
+
+    /** 同名节点有几个 */
+    fun countByText(text: String): Int = findAllByText(text).count {
+        val r = Rect()
+        it.getBoundsInScreen(r)
+        r.width() > 0 && r.height() > 0
+    }
+
+    /** 在某个子树里按文本找，锚点定位用 */
+    fun findByTextIn(rootNode: AccessibilityNodeInfo, text: String): AccessibilityNodeInfo? =
+        collect(rootNode).firstOrNull { node ->
+            node.text?.toString().orEmpty().contains(text) ||
+                    node.contentDescription?.toString().orEmpty().contains(text)
+        }
+
+    /** 从某个节点往上找最近的可点击祖先，找不到就返回自己 */
+    fun clickableAncestor(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        var n = node
+        var depth = 0
+        while (n != null && !n.isClickable && depth < 6) {
+            n = n.parent
+            depth++
+        }
+        return n ?: node
+    }
+
+    /**
+     * 按屏幕坐标反查节点，也就是「这个点上盖着的是什么控件」。
+     * 取面积最小的那个（树里越深的节点通常越小），再顺着往上找最近的可点击祖先。
+     *
+     * 这是取点的核心：准星落在哪，就查哪，不需要真的点下去。
+     */
+    fun hitTest(x: Int, y: Int): HitNode? {
+        val root = rootInActiveWindow ?: return null
+        val rect = Rect()
+        var best: AccessibilityNodeInfo? = null
+        var bestArea = Long.MAX_VALUE
+
+        for (n in collect(root)) {
+            n.getBoundsInScreen(rect)
+            if (rect.width() <= 0 || rect.height() <= 0) continue
+            if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) continue
+            // 排除壳自己的悬浮窗，不然准星会查到自己
+            if (n.packageName?.toString() == packageName) continue
+            val area = rect.width().toLong() * rect.height()
+            if (area in 1 until bestArea) {
+                bestArea = area
+                best = n
+            }
+        }
+        val target = best ?: return null
+
+        val self = Rect().also { target.getBoundsInScreen(it) }
+        // 往上找最近的可点击祖先；最多爬 6 层，防止爬到根上变成点全屏
+        var clickable: AccessibilityNodeInfo? = target
+        var depth = 0
+        while (clickable != null && !clickable.isClickable && depth < 6) {
+            clickable = clickable.parent
+            depth++
+        }
+        val clickRect = Rect()
+        if (clickable != null) {
+            clickable.getBoundsInScreen(clickRect)
+        }
+
+        return HitNode(
+            text = target.text?.toString().orEmpty(),
+            desc = target.contentDescription?.toString().orEmpty(),
+            cls = target.className?.toString().orEmpty(),
+            bounds = self,
+            clickableBounds = clickRect,
+            hasClickable = clickable != null && clickRect.width() > 0
+        )
+    }
 
     /**
      * 点击节点。点的是节点自身 bounds 内的随机位置，避免每次都落在中心被判定为机器。

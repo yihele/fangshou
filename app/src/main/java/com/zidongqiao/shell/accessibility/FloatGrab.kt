@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -11,35 +12,40 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.zidongqiao.shell.core.DumpUploader
+import com.zidongqiao.shell.core.Recorder
 import com.zidongqiao.shell.core.ShellLog
+import com.zidongqiao.shell.ui.screens.StepScreen
 
 /**
- * 悬浮抓取器。这是壳级功能，跟具体项目无关——任何 App 界面上都能抓。
+ * 悬浮工具条。壳级功能，跟具体项目无关——任何 App 界面上都能用。
+ *
+ * 平时是一个小球，点开是一条工具条：
+ *   抓（原生控件树）、网（H5 网页）、准星（取点写脚本）、等（插一段随机延迟）、
+ *   滑（插一次随机上滑）、步（看已录的步骤）、×（关掉）
  *
  * 窗口类型用 TYPE_ACCESSIBILITY_OVERLAY，走无障碍服务自带的窗口权限，
  * 不需要用户再去设置里单独授权「显示在其他应用上层」。
  *
- * 抓到的内容：本地存档 → 复制到剪贴板 → 自动传到 Gitee 的 dump 分支。
+ * 抓住的东西一律：本地存档 → 剪贴板 → 自动上传 Gitee 的 dump 分支。
  */
 object FloatGrab {
 
     private const val SP = "grab"
     private const val KEY_ON = "on"
+    private const val KEY_WAIT_MIN = "wait_min"
+    private const val KEY_WAIT_MAX = "wait_max"
 
+    private var wrap: LinearLayout? = null
+    private var ball: View? = null
     private var bar: LinearLayout? = null
-    private var params: WindowManager.LayoutParams? = null
+    private var lp: WindowManager.LayoutParams? = null
     private var wm: WindowManager? = null
-
-    private var dragging = false
-    private var downRawX = 0f
-    private var downRawY = 0f
-    private var originX = 0
-    private var originY = 0
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -49,26 +55,27 @@ object FloatGrab {
         ctx.getSharedPreferences(SP, 0).edit().putBoolean(KEY_ON, on).apply()
     }
 
-    fun started(): Boolean = bar != null
+    fun started(): Boolean = wrap != null
 
     fun toggle(svc: AccessibilityService): Boolean {
-        return if (bar != null) {
+        return if (wrap != null) {
             hide(svc)
             setOn(svc, false)
+            FloatPick.hide()
             false
         } else {
             show(svc)
             setOn(svc, true)
-            bar != null
+            wrap != null
         }
     }
 
     /** 服务连上时如果上次是开着，自动恢复 */
     fun restore(svc: AccessibilityService) {
-        if (isOn(svc) && bar == null) show(svc)
+        if (isOn(svc) && wrap == null) show(svc)
     }
 
-    /** 按目标状态设置，不翻转。服务没连时返回当前实际状态 */
+    /** 按目标状态设置，不翻转 */
     fun setEnabled(svc: AccessibilityService, on: Boolean): Boolean {
         if (on == started()) {
             if (on) setOn(svc, true)
@@ -77,46 +84,80 @@ object FloatGrab {
         return toggle(svc)
     }
 
+    // ---------------- 等待区间，设置页和工具条共用 ----------------
+
+    fun waitRange(ctx: Context): Pair<Int, Int> {
+        val sp = ctx.getSharedPreferences(SP, 0)
+        val lo = sp.getInt(KEY_WAIT_MIN, 0)
+        val hi = sp.getInt(KEY_WAIT_MAX, 3000)
+        return if (hi < lo) lo to lo else lo to hi
+    }
+
+    fun setWaitRange(ctx: Context, min: Int, max: Int) {
+        ctx.getSharedPreferences(SP, 0).edit()
+            .putInt(KEY_WAIT_MIN, min.coerceAtLeast(0))
+            .putInt(KEY_WAIT_MAX, max.coerceAtLeast(min))
+            .apply()
+    }
+
     @Synchronized
     fun show(svc: AccessibilityService) {
-        if (bar != null) return
+        if (wrap != null) return
         val manager = svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val density = svc.resources.displayMetrics.density
-        val dp = { v: Int -> (v * density).toInt() }
+        val d = svc.resources.displayMetrics.density
+        val dp = { v: Int -> (v * d).toInt() }
 
-        val wrap = LinearLayout(svc)
-        wrap.orientation = LinearLayout.HORIZONTAL
-        wrap.gravity = Gravity.CENTER_VERTICAL
-        wrap.setPadding(dp(12), dp(6), dp(6), dp(6))
-        wrap.background = GradientDrawable().apply {
-            cornerRadius = dp(20).toFloat()
-            setColor(0xE6222226.toInt())
-            setStroke(dp(1), 0x55FFFFFF)
+        val root = LinearLayout(svc).apply {
+            orientation = LinearLayout.VERTICAL
         }
 
-        val grab = TextView(svc).apply {
-            text = "抓"
-            textSize = 15f
+        // ---- 折叠态：一个小球 ----
+        val dot = TextView(svc).apply {
+            text = "手"
+            textSize = 13f
             setTextColor(Color.WHITE)
-            setPadding(dp(8), dp(2), dp(8), dp(2))
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xE62A7DFF.toInt())
+                setStroke(dp(1), 0x88FFFFFF.toInt())
+            }
         }
-        val web = TextView(svc).apply {
-            text = "网"
-            textSize = 15f
-            setTextColor(0xFF7FD4FF.toInt())
-            setPadding(dp(8), dp(2), dp(8), dp(2))
-        }
-        val close = TextView(svc).apply {
-            text = "×"
-            textSize = 17f
-            setTextColor(0xFFAAAAAA.toInt())
-            setPadding(dp(8), 0, dp(8), dp(2))
-        }
-        wrap.addView(grab)
-        wrap.addView(web)
-        wrap.addView(close)
+        val dotLp = LinearLayout.LayoutParams(dp(46), dp(46))
+        root.addView(dot, dotLp)
 
-        val lp = WindowManager.LayoutParams(
+        // ---- 展开态：横向工具条 ----
+        val tools = LinearLayout(svc).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(6), dp(4), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(0xE6222226.toInt())
+                setStroke(dp(1), 0x55FFFFFF)
+            }
+            visibility = View.GONE
+        }
+
+        fun key(label: String, color: Int, size: Float = 14f): TextView = TextView(svc).apply {
+            text = label
+            textSize = size
+            setTextColor(color)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+        }
+
+        val kGrab = key("抓", Color.WHITE)
+        val kWeb = key("网", 0xFF7FD4FF.toInt())
+        val kPick = key("准星", 0xFFFF4D6A.toInt(), 13f)
+        val kWait = key("等", 0xFFFFC24D.toInt())
+        val kSwipe = key("滑", 0xFF9BE15D.toInt())
+        val kStep = key("步0", 0xFFB0B0B0.toInt(), 12f)
+        val kClose = key("×", 0xFFAAAAAA.toInt(), 16f)
+
+        listOf(kGrab, kWeb, kPick, kWait, kSwipe, kStep, kClose).forEach { tools.addView(it) }
+        root.addView(tools)
+
+        val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -124,67 +165,158 @@ object FloatGrab {
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         )
-        lp.gravity = Gravity.TOP or Gravity.START
-        lp.x = svc.resources.displayMetrics.widthPixels - dp(96)
-        lp.y = dp(160)
+        params.gravity = Gravity.TOP or Gravity.START
+        params.x = svc.resources.displayMetrics.widthPixels - dp(70)
+        params.y = dp(150)
 
-        grab.setOnClickListener { grabNodes(svc) }
-        web.setOnClickListener { grabWeb(svc) }
-        close.setOnClickListener {
-            hide(svc)
-            setOn(svc, false)
-            toast(svc, "抓取球已关，回 App 里可以再开")
-        }
-
-        wrap.setOnTouchListener { _, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    dragging = false
-                    downRawX = e.rawX
-                    downRawY = e.rawY
-                    originX = lp.x
-                    originY = lp.y
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - downRawX
-                    val dy = e.rawY - downRawY
-                    if (!dragging && (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6))) dragging = true
-                    if (dragging) {
-                        lp.x = originX + dx.toInt()
-                        lp.y = originY + dy.toInt()
-                        try {
-                            manager.updateViewLayout(wrap, lp)
-                        } catch (t: Throwable) {
-                            // 窗口已被移除，忽略
+        // 按键既能点也能拖：手指按在任意键上，动起来就是挪工具条，不动就是点它。
+        // 不这么做的话，只有按键之间的缝隙能拖，实际根本拖不动。
+        fun bindDrag(v: View, onClick: (() -> Unit)?) {
+            var drag = false
+            var sx = 0f
+            var sy = 0f
+            var ox = 0
+            var oy = 0
+            v.setOnTouchListener { _, e ->
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        drag = false
+                        sx = e.rawX
+                        sy = e.rawY
+                        ox = params.x
+                        oy = params.y
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = e.rawX - sx
+                        val dy = e.rawY - sy
+                        if (!drag && (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6))) drag = true
+                        if (drag) {
+                            val dm = svc.resources.displayMetrics
+                            params.x = (ox + dx.toInt()).coerceIn(0, dm.widthPixels - dp(60))
+                            params.y = (oy + dy.toInt()).coerceIn(0, dm.heightPixels - dp(60))
+                            try {
+                                manager.updateViewLayout(root, params)
+                            } catch (t: Throwable) {
+                                // 窗口已移除
+                            }
                         }
                     }
+                    MotionEvent.ACTION_UP -> {
+                        if (!drag) onClick?.invoke()
+                    }
                 }
+                true
             }
-            dragging
+        }
+
+        fun refreshSteps() {
+            val p = FloatPick.targetProject(svc)
+            val n = if (p.isBlank()) 0 else Recorder.list(svc, p).size
+            kStep.text = "步$n"
+        }
+        refreshSteps()
+
+        bindDrag(dot) {
+            dot.visibility = View.GONE
+            tools.visibility = View.VISIBLE
+            refreshSteps()
+        }
+        bindDrag(tools, null)
+
+        bindDrag(kStep) {
+            if (FloatPick.targetProject(svc).isBlank()) {
+                toast(svc, "先在设置里选一个目标项目")
+                return@bindDrag
+            }
+            try {
+                val i = Intent(svc, StepScreen::class.java)
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                svc.startActivity(i)
+            } catch (t: Throwable) {
+                ShellLog.add("打开步骤页失败：" + t.message)
+            }
+        }
+
+        bindDrag(kGrab) { grabNodes(svc) }
+        bindDrag(kWeb) { grabWeb(svc) }
+        bindDrag(kPick) {
+            if (FloatPick.started()) {
+                FloatPick.hide()
+                toast(svc, "准星已收起")
+            } else {
+                FloatPick.show(svc)
+                toast(svc, "把准星拖到要点的控件上，按一下")
+            }
+        }
+        bindDrag(kWait) {
+            val p = FloatPick.targetProject(svc)
+            if (p.isBlank()) {
+                toast(svc, "先选目标项目")
+                return@bindDrag
+            }
+            val (lo, hi) = waitRange(svc)
+            Recorder.append(
+                svc, p, Recorder.KIND_WAIT,
+                "ui.sleep(ui.rand($lo, $hi));",
+                "等待 ${lo}~${hi} 毫秒"
+            )
+            refreshSteps()
+            toast(svc, "已插入等待 ${lo}~${hi}ms")
+            ShellLog.add("[$p] 记下一步等待 ${lo}~${hi}ms")
+        }
+        bindDrag(kSwipe) {
+            val p = FloatPick.targetProject(svc)
+            if (p.isBlank()) {
+                toast(svc, "先选目标项目")
+                return@bindDrag
+            }
+            Recorder.append(svc, p, Recorder.KIND_SWIPE, "ui.swipeUp();", "随机上滑一次")
+            refreshSteps()
+            toast(svc, "已插入上滑")
+            ShellLog.add("[$p] 记下一步上滑")
+        }
+        bindDrag(kClose) {
+            hide(svc)
+            setOn(svc, false)
+            FloatPick.hide()
+            toast(svc, "工具条已关，回 App 里可以再开")
         }
 
         try {
-            manager.addView(wrap, lp)
-            bar = wrap
-            params = lp
+            manager.addView(root, params)
+            wrap = root
+            ball = dot
+            bar = tools
+            lp = params
             wm = manager
-            ShellLog.add("抓取球已显示")
+            ShellLog.add("工具条已显示")
         } catch (t: Throwable) {
-            ShellLog.add("抓取球显示失败：${t.message}")
-            toast(svc, "抓取球显示失败：" + t.message)
+            ShellLog.add("工具条显示失败：${t.message}")
+            toast(svc, "工具条显示失败：" + t.message)
+        }
+    }
+
+    /** 步骤数变了，工具条上的计数跟着跳 */
+    fun refreshStepCount(ctx: Context) {
+        main.post {
+            val p = FloatPick.targetProject(ctx)
+            val n = if (p.isBlank()) 0 else Recorder.list(ctx, p).size
+            (bar?.getChildAt(5) as? TextView)?.text = "步$n"
         }
     }
 
     @Synchronized
     fun hide(ctx: Context) {
-        val v = bar ?: return
+        val v = wrap ?: return
         try {
             wm?.removeView(v)
         } catch (t: Throwable) {
             // 已经被系统移除
         }
+        wrap = null
+        ball = null
         bar = null
-        params = null
+        lp = null
         wm = null
     }
 

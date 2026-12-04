@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zidongqiao.shell.ui.components.GlowCard
@@ -43,7 +45,14 @@ fun SettingsScreen(
     grabOn: Boolean,
     grabReady: Boolean,
     onGrabChange: (Boolean) -> Unit,
-    onOpenDump: () -> Unit
+    onOpenDump: () -> Unit,
+    recordProject: String,
+    projectNames: List<Pair<String, String>>,
+    onPickProject: (String) -> Unit,
+    waitMin: Int,
+    waitMax: Int,
+    onWaitChange: (Int, Int) -> Unit,
+    onOpenSteps: () -> Unit
 ) {
     var autoCheck by remember { mutableStateOf(true) }
     var wifiOnly by remember { mutableStateOf(true) }
@@ -107,6 +116,74 @@ fun SettingsScreen(
             }
         }
 
+        item { SectionHeader("写脚本") }
+        item {
+            GlowCard(accent = Palette.Warn, padding = 0.dp) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("录给哪个项目", color = Palette.Text, fontSize = 13.5.sp)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "准星取点记下的步骤，落到这个项目里",
+                            color = Palette.TextFaint,
+                            fontSize = 10.5.sp
+                        )
+                    }
+                    Text(
+                        if (recordProject.isBlank()) "未选" else
+                            (projectNames.firstOrNull { it.first == recordProject }?.second ?: recordProject),
+                        color = if (recordProject.isBlank()) Palette.Warn else Palette.Primary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Palette.SurfaceHi)
+                            .clickable {
+                                if (projectNames.isEmpty()) return@clickable
+                                val idx = projectNames.indexOfFirst { it.first == recordProject }
+                                val next = projectNames[(idx + 1) % projectNames.size].first
+                                onPickProject(next)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+                RowDivider()
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("等待区间", color = Palette.Text, fontSize = 13.5.sp)
+                        Spacer(Modifier.height(2.dp))
+                        Text("点「等」插入 sleep 时取这个范围", color = Palette.TextFaint, fontSize = 10.5.sp)
+                    }
+                    MiniField(waitMin.toString()) { v -> onWaitChange(v, waitMax) }
+                    Text("～", color = Palette.TextFaint, fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 5.dp))
+                    MiniField(waitMax.toString()) { v -> onWaitChange(waitMin, v) }
+                    Text(" ms", color = Palette.TextFaint, fontSize = 10.5.sp)
+                }
+                RowDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenSteps() }
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("查看录制步骤", color = Palette.Text, fontSize = 13.5.sp)
+                        Spacer(Modifier.height(2.dp))
+                        Text("能看、能删、能改成脚本", color = Palette.TextFaint, fontSize = 10.5.sp)
+                    }
+                    Text("›", color = Palette.TextDim, fontSize = 16.sp)
+                }
+            }
+        }
+
         item { SectionHeader("更新") }
         item {
             GlowCard(accent = Palette.Accent, padding = 0.dp) {
@@ -164,6 +241,31 @@ fun SettingsScreen(
 @Composable
 private fun RowDivider() {
     Box(Modifier.padding(horizontal = 14.dp)) { HairLine() }
+}
+
+/** 行内小输入框，只收数字 */
+@Composable
+private fun MiniField(value: String, onChange: (Int) -> Unit) {
+    var text by remember(value) { mutableStateOf(value) }
+    Box(
+        Modifier
+            .width(52.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Palette.Bg)
+            .border(1.dp, Palette.BorderSoft, RoundedCornerShape(8.dp))
+            .padding(horizontal = 7.dp, vertical = 5.dp)
+    ) {
+        BasicTextField(
+            value = text,
+            onValueChange = { v ->
+                val digits = v.filter { it.isDigit() }.take(6)
+                text = digits
+                digits.toIntOrNull()?.let(onChange)
+            },
+            singleLine = true,
+            textStyle = TextStyle(color = Palette.Text, fontSize = 11.5.sp)
+        )
+    }
 }
 
 @Composable

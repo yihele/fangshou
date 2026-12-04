@@ -178,6 +178,17 @@ class JsEngine(
                 return __b.existsOf(a);
               },
               clickId: function (id) { return __b.clickId(String(id)); },
+              clickNear: function (anchor, target) {
+                return __b.clickNear(String(anchor), String(target));
+              },
+              nodes: function () {
+                var a = [];
+                for (var i = 0; i < arguments.length; i++) a.push(String(arguments[i]));
+                return JSON.parse(__b.nodesOf(a));
+              },
+              tapRect: function (x1, y1, x2, y2) {
+                return __b.tapRect(Number(x1), Number(y1), Number(x2), Number(y2));
+              },
               tap: function (x, y) { return __b.tap(Number(x), Number(y)); },
               swipe: function (a, b, c, d, e) {
                 return __b.swipe(Number(a), Number(b), Number(c), Number(d), Number(e || 320));

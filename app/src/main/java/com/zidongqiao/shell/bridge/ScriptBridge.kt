@@ -1,6 +1,7 @@
 package com.zidongqiao.shell.bridge
 
 import android.content.Context
+import android.graphics.Rect
 import com.zidongqiao.shell.accessibility.AutoAccessibilityService
 import com.zidongqiao.shell.core.ParamStore
 import kotlin.random.Random
@@ -73,10 +74,122 @@ class ScriptBridge(
         return svc.clickNode(node)
     }
 
+    /**
+     * 锚点定位点击：同一个按钮在一屏上有好几个（比如五个「领福利」），
+     * 光靠按钮文本会点错，必须先靠锚点文本缩到那张卡片上，再在卡片里找按钮。
+     *
+     * 做法是从锚点节点往上爬，找到第一个「自己下面能找到目标文本」的祖先，
+     * 那个祖先就是这张卡片的容器。然后再在容器里点目标。
+     *
+     * 爬升上限 8 层，再往上就爬到根节点了，那时候等于没定位，直接放弃。
+     */
+    fun clickNear(anchor: String, target: String): Boolean {
+        gate()
+        val svc = service() ?: return false
+        if (anchor.isBlank() || target.isBlank()) return false
+
+        var up = svc.findByText(anchor)
+        if (up == null) {
+            log("WARN", "锚点未找到：$anchor")
+            return false
+        }
+        var depth = 0
+        while (up != null && depth <= 8) {
+            val hit = svc.findByTextIn(up, target)
+            if (hit != null) {
+                val ok = svc.clickNode(svc.clickableAncestor(hit))
+                log(
+                    if (ok) "OK" else "WARN",
+                    "锚点「$anchor」下点击「$target」${if (ok) "成功" else "失败"}（爬升 $depth 层）"
+                )
+                return ok
+            }
+            up = up.parent
+            depth++
+        }
+        log("WARN", "在锚点「$anchor」附近没找到「$target」")
+        return false
+    }
+
     /** 坐标点击，脚本兜底用 */
     fun tap(x: Float, y: Float): Boolean {
         gate()
         return service()?.tap(x, y) ?: false
+    }
+
+    /**
+     * 按文本找节点，返回 JSON 数组字符串，形如
+     * [{"t":"领福利","x1":849,"y1":654,"x2":1042,"y2":750,"on":true}]
+     *
+     * on 表示这块区域和屏幕可视区有没有交集 —— H5 页面的整页坐标会远超屏幕高度，
+     * 不在可视区的节点点了是白发，脚本必须靠这个字段先筛一遍。
+     * 多个文本一起传时按顺序依次收集，结果合并。
+     */
+    fun nodesOf(args: Array<Any>): String {
+        gate()
+        val texts = args.map { it.toString() }.filter { it.isNotEmpty() }
+        if (texts.isEmpty()) return "[]"
+        val svc = service() ?: return "[]"
+        val dm = svc.resources.displayMetrics
+        val sw = dm.widthPixels
+        val sh = dm.heightPixels
+
+        val rect = Rect()
+        val sb = StringBuilder("[")
+        var first = true
+        for (t in texts) {
+            for (n in svc.findAllByText(t)) {
+                n.getBoundsInScreen(rect)
+                val w = rect.width()
+                val h = rect.height()
+                if (w <= 0 || h <= 0) continue
+                val onScreen = rect.bottom > 0 && rect.top < sh && rect.right > 0 && rect.left < sw
+                if (!first) sb.append(',')
+                first = false
+                sb.append("{\"t\":\"").append(jsonEscape(n.text?.toString() ?: n.contentDescription?.toString() ?: ""))
+                sb.append("\",\"x1\":").append(rect.left)
+                sb.append(",\"y1\":").append(rect.top)
+                sb.append(",\"x2\":").append(rect.right)
+                sb.append(",\"y2\":").append(rect.bottom)
+                sb.append(",\"on\":").append(onScreen)
+                sb.append('}')
+            }
+        }
+        return sb.append(']').toString()
+    }
+
+    /**
+     * 在一块矩形里随机点，内缩 25% 再取点。
+     * 用于「已经知道按钮在哪一块，但不想每次都点同一个像素」的场景。
+     */
+    fun tapRect(x1: Int, y1: Int, x2: Int, y2: Int): Boolean {
+        gate()
+        val svc = service() ?: return false
+        val left = minOf(x1, x2)
+        val right = maxOf(x1, x2)
+        val top = minOf(y1, y2)
+        val bottom = maxOf(y1, y2)
+        if (right - left < 8 || bottom - top < 8) return false
+        val ix = ((right - left) * 0.25f).toInt()
+        val iy = ((bottom - top) * 0.25f).toInt()
+        val x = Random.nextInt(left + ix, right - ix + 1).toFloat()
+        val y = Random.nextInt(top + iy, bottom - iy + 1).toFloat()
+        return svc.tap(x, y)
+    }
+
+    private fun jsonEscape(s: String): String {
+        val sb = StringBuilder(s.length + 8)
+        for (c in s) {
+            when (c) {
+                '"' -> sb.append("\\\"")
+                '\\' -> sb.append("\\\\")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> if (c < ' ') sb.append(' ') else sb.append(c)
+            }
+        }
+        return sb.toString()
     }
 
     // ---------------- 手势 ----------------

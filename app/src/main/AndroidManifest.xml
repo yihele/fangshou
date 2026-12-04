@@ -36,6 +36,14 @@
             </intent-filter>
         </activity>
 
+        <!-- 步骤列表。从悬浮工具条上打开，所以单独成一个透明的页面 -->
+        <activity
+            android:name=".ui.screens.StepScreen"
+            android:exported="false"
+            android:label="录制步骤"
+            android:theme="@style/Theme.ZidongQiao"
+            android:windowSoftInputMode="adjustResize" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
