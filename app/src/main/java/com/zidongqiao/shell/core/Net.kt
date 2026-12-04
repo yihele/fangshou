@@ -7,15 +7,16 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 
 /**
  * 分发通道：Gitee 私有仓的 dist 分支。
  *
- * 坑位备忘：
- *  1. 私有仓的 raw 与 API 都必须带 access_token，公开仓才免认证
- *  2. raw 会被 302 到 raw.giteeusercontent.com，且服务端缓存 60~300 秒，必须带时间戳绕开
- *  3. 所以顺序是 API 优先（拿 base64 正文，无缓存问题）、raw 兜底
+ * 实测踩到的坑（2026-12，私有仓）：
+ *  1. raw 用 ?access_token= 拼参数 → 403；必须走 Authorization: Bearer 头
+ *  2. raw 会 302 到 raw.giteeusercontent.com，Java 跟跳转时会丢掉 Authorization 头，
+ *     所以必须手动跟，每一跳都重新加头
+ *  3. raw 有 60~300 秒 CDN 缓存，加时间戳绕开
+ *  4. API 通道（/contents/xxx）直接返回 base64 正文，无跳转无缓存，是主路径
  */
 object Net {
 
@@ -27,18 +28,21 @@ object Net {
     private const val RAW = "https://gitee.com/$OWNER/$REPO/raw/$BRANCH/"
     private const val UA = "Mozilla/5.0 (Linux; Android) fangshou"
 
-    /** 给任意地址补上令牌，已有则不动 */
-    fun sign(url: String): String {
+    private fun open(url: String, timeout: Int): HttpURLConnection {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.requestMethod = "GET"
+        c.connectTimeout = timeout
+        c.readTimeout = timeout
+        c.instanceFollowRedirects = false
+        c.setRequestProperty("User-Agent", UA)
         val t = BuildConfig.GITEE_TOKEN
-        if (t.isEmpty() || url.contains("access_token=")) return url
-        val sep = if (url.contains("?")) "&" else "?"
-        return url + sep + "access_token=" + URLEncoder.encode(t, "UTF-8")
+        if (t.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $t")
+        return c
     }
 
     /** 拉清单正文，失败返回 null */
     fun fetchManifest(): String? {
-        val apiUrl = sign(API + "manifest.json?ref=" + BRANCH)
-        get(apiUrl)?.let { body ->
+        get(API + "manifest.json?ref=" + BRANCH)?.let { body ->
             try {
                 val content = JSONObject(body).optString("content", "")
                 if (content.isNotEmpty()) {
@@ -49,27 +53,32 @@ object Net {
                 // 落到 raw 兜底
             }
         }
-        val rawUrl = sign(RAW + "manifest.json?t=" + System.currentTimeMillis())
-        return get(rawUrl)?.takeIf { it.trim().startsWith("{") }
+        return get(RAW + "manifest.json?t=" + System.currentTimeMillis())
+            ?.takeIf { it.trim().startsWith("{") }
     }
 
     fun get(url: String, timeout: Int = 12000): String? {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = URL(url).openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.connectTimeout = timeout
-            conn.readTimeout = timeout
-            conn.instanceFollowRedirects = true
-            conn.setRequestProperty("User-Agent", UA)
-            val code = conn.responseCode
-            if (code !in 200..299) return null
-            conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-        } catch (e: Exception) {
-            null
-        } finally {
-            try { conn?.disconnect() } catch (e: Exception) {}
+        var current = url
+        repeat(6) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = open(current, timeout)
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val loc = conn.getHeaderField("Location") ?: return null
+                    current = if (loc.startsWith("http", true)) loc
+                    else URL(URL(current), loc).toString()
+                    return@repeat
+                }
+                if (code !in 200..299) return null
+                return conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+            } catch (e: Exception) {
+                return null
+            } finally {
+                try { conn?.disconnect() } catch (e: Exception) {}
+            }
         }
+        return null
     }
 
     /**
@@ -77,37 +86,49 @@ object Net {
      * 先写 .part，成功后改名，避免半截文件被当成完整包。
      */
     fun download(url: String, dest: File, onProgress: (Float) -> Unit = {}): Boolean {
-        var conn: HttpURLConnection? = null
         val part = File(dest.absolutePath + ".part")
-        return try {
+        var current = url
+        try {
             dest.parentFile?.mkdirs()
-            conn = URL(sign(url)).openConnection() as HttpURLConnection
-            conn.connectTimeout = 15000
-            conn.readTimeout = 60000
-            conn.instanceFollowRedirects = true
-            conn.setRequestProperty("User-Agent", UA)
-            if (conn.responseCode !in 200..299) return false
-            val total = conn.contentLengthLong
-            var done = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(part).use { os ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        os.write(buf, 0, n)
-                        done += n
-                        if (total > 0) onProgress((done.toFloat() / total).coerceIn(0f, 1f))
+            repeat(6) {
+                var conn: HttpURLConnection? = null
+                try {
+                    conn = open(current, 60000)
+                    val code = conn.responseCode
+                    if (code in 300..399) {
+                        val loc = conn.getHeaderField("Location")
+                        if (loc.isNullOrEmpty()) return false
+                        current = if (loc.startsWith("http", true)) loc
+                        else URL(URL(current), loc).toString()
+                    } else if (code in 200..299) {
+                        val total = conn.contentLengthLong
+                        var done = 0L
+                        conn.inputStream.use { input ->
+                            FileOutputStream(part).use { os ->
+                                val buf = ByteArray(64 * 1024)
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n <= 0) break
+                                    os.write(buf, 0, n)
+                                    done += n
+                                    if (total > 0) onProgress((done.toFloat() / total).coerceIn(0f, 1f))
+                                }
+                            }
+                        }
+                        if (dest.exists()) dest.delete()
+                        return part.renameTo(dest)
+                    } else {
+                        return false
                     }
+                } finally {
+                    try { conn?.disconnect() } catch (e: Exception) {}
                 }
             }
-            if (dest.exists()) dest.delete()
-            part.renameTo(dest)
+            return false
         } catch (e: Exception) {
-            try { if (part.exists()) part.delete() } catch (_: Exception) {}
-            false
+            return false
         } finally {
-            try { conn?.disconnect() } catch (e: Exception) {}
+            try { if (part.exists() && !dest.exists()) part.delete() } catch (_: Exception) {}
         }
     }
 
