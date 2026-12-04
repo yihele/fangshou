@@ -1,11 +1,11 @@
 {
   "shell": {
-    "versionCode": 14,
-    "versionName": "0.4.7",
-    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.4.7.apk",
-    "md5": "a23c7c71ea374a72422ab60d7d86edfb",
-    "size": 16604990,
-    "notes": "键盘弹起不再挡住输入框；日志页加一键复制；输入框点开自动滚到可见位置",
+    "versionCode": 15,
+    "versionName": "0.4.8",
+    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.4.8.apk",
+    "md5": "820c700125746f5789e32ef32c633cdd",
+    "size": 16605162,
+    "notes": "修复下载收完数据卡在「下载中」不返回的问题；读超时收紧到 20 秒",
     "force": false
   },
   "projects": [
