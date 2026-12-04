@@ -183,8 +183,13 @@ class AutoAccessibilityService : AccessibilityService() {
         return tap(x, y)
     }
 
-    /** 屏幕坐标点击 */
+    /**
+     * 屏幕坐标点击。
+     * 坐标必须先在本地验一遍：算出来的 NaN / 越界坐标丢给 dispatchGesture，
+     * 有的机型会直接抛异常，异常冒到脚本线程就是整个脚本停掉。
+     */
     fun tap(x: Float, y: Float): Boolean {
+        if (!validPoint(x, y)) return false
         val path = Path().apply { moveTo(x, y) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
@@ -194,6 +199,7 @@ class AutoAccessibilityService : AccessibilityService() {
 
     /** 滑动 */
     fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long = 320): Boolean {
+        if (!validPoint(x1, y1) || !validPoint(x2, y2)) return false
         val path = Path().apply {
             moveTo(x1, y1)
             lineTo(x2, y2)
@@ -202,6 +208,13 @@ class AutoAccessibilityService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
             .build()
         return dispatchGesture(gesture, null, null)
+    }
+
+    /** 坐标合法性：不能是 NaN / 无穷，也不能跑到屏幕外面 */
+    private fun validPoint(x: Float, y: Float): Boolean {
+        if (x.isNaN() || y.isNaN() || x.isInfinite() || y.isInfinite()) return false
+        val dm = resources.displayMetrics
+        return x >= 0f && y >= 0f && x <= dm.widthPixels && y <= dm.heightPixels
     }
 
     /** 全局返回 */

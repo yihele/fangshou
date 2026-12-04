@@ -44,6 +44,10 @@ object FloatStatus {
     @Volatile
     private var stopAction: (() -> Unit)? = null
 
+    /** 已经进入"结束/异常"状态。这时候点它是收起，不是停脚本 */
+    @Volatile
+    private var ended = false
+
     private val hideRunnable = Runnable { detach() }
 
     fun bindStop(action: (() -> Unit)?) {
@@ -63,7 +67,9 @@ object FloatStatus {
                 val w = wm
                 val v = root
                 if (w != null && v != null) {
+                    ended = false
                     label?.text = msg
+                    label?.setTextColor(if (running) GREEN else GRAY)
                     dot?.background = dotDrawable(svc, if (running) GREEN else GRAY)
                     if (v.parent == null) w.addView(v, lp)
                     v.visibility = View.VISIBLE
@@ -90,10 +96,10 @@ object FloatStatus {
         return ok
     }
 
-    /** 跑完了：变灰，几秒后自动收起 */
-    fun finish(msg: String) = endWith(msg, GREEN)
+    /** 跑完了：变灰，留在屏幕上 */
+    fun finish(msg: String) = endWith(msg, GRAY)
 
-    /** 出错了：变红，几秒后自动收起 */
+    /** 出错了：变红，留在屏幕上 */
     fun fail(msg: String) = endWith(msg, RED)
 
     private fun endWith(msg: String, color: Int) {
@@ -104,12 +110,15 @@ object FloatStatus {
                 val w = wm
                 val v = root
                 if (w != null && v != null) {
+                    ended = true
                     label?.text = msg
+                    label?.setTextColor(color)
                     dot?.background = dotDrawable(svc, color)
                     if (v.parent == null) w.addView(v, lp)
                     v.visibility = View.VISIBLE
+                    // 结束后不再自动消失：停在屏幕上让人看清最后是什么状态，
+                    // 点一下才收起来。原来 6 秒就收，经常还没看清就没了。
                     main.removeCallbacks(hideRunnable)
-                    main.postDelayed(hideRunnable, HIDE_AFTER_FINISH_MS)
                 }
             } catch (e: Throwable) {
             }
@@ -160,6 +169,12 @@ object FloatStatus {
         p.y = (24 * d).toInt()
 
         row.setOnClickListener {
+            // 已经结束了：点一下就是把它收起来
+            if (ended) {
+                detach()
+                ended = false
+                return@setOnClickListener
+            }
             val act = stopAction
             if (act != null) {
                 try {

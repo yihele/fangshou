@@ -23,6 +23,25 @@
 // ---------------- 抄屏幕 ----------------
 
 /**
+ * 判断一段文字像不像「按钮」，而不是一段说明文字。
+ *
+ * 这是踩过的坑：广告卡片里有句「这部剧有毒。五分钟入迷。点击继续观看…」，
+ * 里头就带着「继续观看」四个字。按原来的包含匹配，脚本把它当成弹窗上的按钮点了，
+ * 点下去正好压到卡片的「免费阅读」，一头扎进小说页。
+ *
+ * 按钮的共性：字短、以关键词开头、中间没有标点、不带「点击」「上滑」这种提示语。
+ */
+function isBtnText(t, word) {
+    var v = (t || "").replace(/^\s+|\s+$/g, "");
+    if (v.indexOf(word) !== 0) return false;      // 必须是以关键词开头
+    if (v.length > 10) return false;              // 按钮不会有这么长
+    if (/[。，,！!？?…、：:]/.test(v)) return false; // 带标点的是句子
+    if (v.indexOf("点击") >= 0) return false;     // 「点击继续观看」是提示语
+    if (v.indexOf("上滑") >= 0) return false;     // 「上滑继续观看视频」是页面提示
+    return true;
+}
+
+/**
  * 抄一次全屏，把所有要用的信息一次算出来。
  * 返回的对象里，判断结果和坐标都齐了，后面直接对这份清单做决定。
  */
@@ -58,7 +77,8 @@ function snap() {
         leave: false,       // 有「残忍离开」这类按钮（点了就退出广告）
         leaveText: "",
         leaveX: -1,
-        leaveY: -1
+        leaveY: -1,
+        landing: false      // 自己点开的落地页（小说页、推广视频页），既不是广告也不是任务页
     };
 
     // 「继续看」类：点了会再播一个广告，能多拿金币
@@ -77,6 +97,15 @@ function snap() {
 
         if (t.indexOf("任务中心") >= 0) s.task = true;
         if (t.indexOf("看广告得金币") >= 0) s.ad = true;
+
+        // 自己点进去的落地页。这两种是实机上遇到过的：
+        //  小说视频页：底部有「目录·共N章」「阅读原文」，正文里有「第N章」
+        //  推广视频页：顶部「看视频免广告」，底部「上滑继续观看视频」
+        if (t.indexOf("阅读原文") >= 0 || t.indexOf("目录·共") >= 0 ||
+            /第\d+章/.test(t) || t.indexOf("看视频免广告") >= 0 ||
+            t.indexOf("上滑继续观看视频") >= 0) {
+            s.landing = true;
+        }
 
         if (t.indexOf("后可领取") >= 0) {
             s.counting = true;
@@ -118,10 +147,12 @@ function snap() {
         }
 
         // 继续观看类。奖励框上的字不参与，免得把「领取」当成「继续看」
+        // 另外要求控件本身不高：一段正文往往很高，里面的关键词不算按钮
         var j;
-        if (!s.cont) {
+        var shortNode = (n.y2 - n.y1) <= 220;
+        if (!s.cont && shortNode) {
             for (j = 0; j < CONT.length; j++) {
-                if (t.indexOf(CONT[j]) >= 0) {
+                if (isBtnText(t, CONT[j])) {
                     s.cont = true;
                     s.contText = CONT[j];
                     s.contX = cx;
@@ -131,9 +162,9 @@ function snap() {
             }
         }
         // 离开类。「放弃奖励」是奖励框自己的按钮，已经单独认过，这里排除掉
-        if (!s.leave && t.indexOf("放弃奖励") < 0) {
+        if (!s.leave && shortNode && t.indexOf("放弃奖励") < 0) {
             for (j = 0; j < LEAVE.length; j++) {
-                if (t.indexOf(LEAVE[j]) >= 0) {
+                if (isBtnText(t, LEAVE[j])) {
                     s.leave = true;
                     s.leaveText = LEAVE[j];
                     s.leaveX = cx;
@@ -161,6 +192,39 @@ function toast(msg) {
     } else {
         ui.log(msg);
     }
+}
+
+/**
+ * 页面防抖等待。壳 0.5.2 起有 ui.waitLoad，老壳没有就退回 sleep + 随机。
+ * 这样脚本包不挑壳版本，装的是 0.5.1 也不会因为少个函数直接报错。
+ */
+function waitLoad(lo, hi) {
+    if (typeof ui.waitLoad === "function") {
+        ui.waitLoad(lo, hi);
+    } else {
+        ui.sleep(ui.rand(lo, hi));
+    }
+}
+
+/**
+ * 智能退一步。新壳会判断挽留弹窗、推广落地页该点哪儿；
+ * 老壳没有这个能力，退回系统返回。
+ */
+function smartBack() {
+    if (typeof ui.smartBack === "function") {
+        return ui.smartBack();
+    }
+    return ui.back();
+}
+
+/**
+ * 退一步，并且退完固定歇 3~5 秒。
+ * 所有返回动作都必须走这里：页面退出的动画和页面栈切换要时间，
+ * 退完立刻读界面，读到的还是上一页的残影，判断全错。
+ */
+function backStep() {
+    smartBack();
+    waitLoad(3000, 5000);
 }
 
 /**
@@ -217,14 +281,28 @@ function clickOneByTexts(spec, arr) {
  *    顶上那个箭头才管用；有的还会弹「别走！精品好书任你挑」的挽留框，
  *    只能点「坚持离开」。
  *  · 页面刚跳转就去读控件树，拿到的是半截的，读出来的东西全是错。
- * 所以每一步之间都要 waitLoad，退出统一交给 ui.smartBack()，由壳判断该点哪儿。
+ * 所以每一步之间都要 waitLoad，退出统一交给 smartBack()，由壳判断该点哪儿。
  */
+/**
+ * 按「点击文本」配置在屏幕上找一次。找到就点，返回命中的文字；没找到返回 null。
+ * 找不到时把扫到的文字节点数写进日志，方便判断是配置没读到、还是页面确实没这个字。
+ */
+function tryClickSpec(spec) {
+    var raw;
+    try { raw = JSON.parse(ui.screen()); } catch (e) { raw = []; }
+    var hit = clickOneByTexts(spec, raw);
+    if (hit == null) {
+        ui.log("扫了 " + raw.length + " 个文字节点，没找到「" + spec + "」");
+    }
+    return hit;
+}
+
 function browseOpened() {
     toast("页面加载中");
     ui.log("点开了，等页面稳定");
-    ui.waitLoad(1500, 2500);
+    waitLoad(1500, 2500);
 
-    var times = ui.rand(1, 4);   // 1~3 次，不无限滑
+    var times = ui.rand(3, 9);   // 3~8 次
     toast("浏览：向上滑 " + times + " 次");
     ui.log("随机向上滑 " + times + " 次");
     for (var i = 0; i < times; i++) {
@@ -234,7 +312,7 @@ function browseOpened() {
         // 冒挽留框就别滑了，先退出去
         if (ui.exists("坚持离开")) break;
         ui.swipeUp();
-        ui.waitLoad(1200, 2500);
+        waitLoad(5000, 10000);
     }
 
     // 退出：最多试 3 次，每次退完都看一眼是不是已经回到广告页
@@ -247,8 +325,7 @@ function browseOpened() {
         }
         toast("退出浏览页 " + (k + 1) + "/3");
         ui.log("退出浏览页，第 " + (k + 1) + " 次");
-        ui.smartBack();
-        ui.waitLoad(1200, 2000);
+        backStep();
     }
 
     var s3 = snap();
@@ -284,8 +361,7 @@ function recoverToTask(tag) {
             return false;
         }
         ui.log(tag + "：智能退一步");
-        ui.smartBack();
-        ui.waitLoad(1000, 1800);
+        backStep();
     }
     return snap().taskPage;
 }
@@ -304,6 +380,8 @@ function settleAds() {
     var contCount = 0;      // 这条链上点了多少次「继续观看」
     var stayed = false;     // 金币到账后是否已经做过随机停留
     var closeTries = 0;     // 关广告点了几次
+    var landingTries = 0;   // 从落地页往外退了几次
+    var clickedCreative = false; // 这条广告链上是否已经点过「点击文本」
     var tick = 0;
 
     while (true) {
@@ -356,8 +434,8 @@ function settleAds() {
                     ui.tap(s3.cvX, s3.cvY);
                     ui.log("付费框：没有放弃奖励，已点右上角关闭");
                 } else {
-                    ui.back();
-                    ui.log("付费框：放弃奖励和关闭都没找到，按返回");
+                    ui.log("付费框：放弃奖励和关闭都没找到，退一步");
+                    backStep();
                 }
                 toast("已放弃付费奖励");
             } else if (s3.claimX >= 0) {
@@ -403,6 +481,30 @@ function settleAds() {
         if (s.earned) {
             idleMs = 0;
 
+            // 「点击文本」要在金币一到账就点，不能等随机停留。
+            // 这段停留有几秒到三十秒，快手经常在这期间自己把广告收走、退回任务页，
+            // 等脚本回头再找「免费阅读」时它已经不在了，表现就是「没点，直接关广告」。
+            var spec = ui.param("clickTexts", "");
+            if (spec && closeTries === 0 && !clickedCreative) {
+                clickedCreative = true;
+                var hit = tryClickSpec(spec);
+                if (hit == null) {
+                    // 有时候卡片晚半拍才渲染出来，再补一次
+                    waitLoad(1200, 2000);
+                    hit = tryClickSpec(spec);
+                }
+                if (hit != null) {
+                    ui.log("已点开「" + hit + "」，开始浏览");
+                    browseOpened();
+                    spentMs += 9000;
+                    var sBack = snap();
+                    if (sBack.taskPage) return true;
+                    if (sBack.landing) continue;
+                } else {
+                    ui.log("「" + spec + "」没找到，这一轮直接关广告");
+                }
+            }
+
             if (!stayed) {
                 stayed = true;
                 var stopSec = ui.rand(0, 31);
@@ -423,31 +525,18 @@ function settleAds() {
                 continue;
             }
 
-            // 停过了，配了「点击文本」就先点开一个看看，看完滑几下再退回来
-            var spec = ui.param("clickTexts", "");
-            if (spec && closeTries === 0) {
-                var raw;
-                try { raw = JSON.parse(ui.screen()); } catch (e) { raw = []; }
-                if (clickOneByTexts(spec, raw) != null) {
-                    browseOpened();
-                    spentMs += 9000;
-                    if (snap().taskPage) return true;
-                } else {
-                    ui.log("「点击文本」里没有能匹配上的，直接关广告");
-                }
-            }
-
             if (closeTries >= 3) {
-                ui.log("关广告点了 3 次还没关掉，不再硬点");
-                ui.back();
-                ui.sleep(1500);
+                ui.log("关广告点了 3 次还没关掉，不再硬点，退一步");
+                backStep();
                 return snap().taskPage;
             }
             closeTries++;
             toast("关闭广告");
-            if (s.adCloseX > 0) {
-                ui.log("点关闭 (" + Math.round(s.adCloseX) + "," + Math.round(s.adCloseY) + ")");
-                ui.tap(s.adCloseX, s.adCloseY);
+            // 重新抄一份，别用进落地页之前那份旧坐标
+            var sClose = snap();
+            if (sClose.adCloseX > 0) {
+                ui.log("点关闭 (" + Math.round(sClose.adCloseX) + "," + Math.round(sClose.adCloseY) + ")");
+                ui.tap(sClose.adCloseX, sClose.adCloseY);
             } else {
                 ui.log("没拿到关闭图标的位置");
             }
@@ -457,7 +546,21 @@ function settleAds() {
             continue;
         }
 
-        // 5. 什么都没认出来：可能在切页面、新广告还在加载，先等等
+        // 5. 自己点进去的落地页（小说页 / 推广视频页）
+        // 这不是「认不出界面」，是明明知道自己在哪、但还没退出去。
+        // 原来这一档被归到「什么都没认出来」，只能干等 30 秒然后放弃，表现就是一直转圈。
+        if (s.landing) {
+            idleMs = 0;
+            landingTries++;
+            if (landingTries > 8) {
+                ui.log("落地页退了 8 次还出不来，先放手");
+                return false;
+            }
+            toast("还在落地页，退出去 " + landingTries + "/8");
+            ui.log("识别到落地页（小说页/推广页），退一步，第 " + landingTries + " 次");
+            backStep();
+            continue;
+        }
         idleMs += 1500;
         toast("没认出界面，等 " + Math.round(idleMs / 1000) + " 秒");
         ui.sleep(1500);
