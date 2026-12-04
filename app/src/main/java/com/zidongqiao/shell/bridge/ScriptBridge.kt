@@ -2,6 +2,9 @@ package com.zidongqiao.shell.bridge
 
 import android.content.Context
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import com.zidongqiao.shell.accessibility.AutoAccessibilityService
 import com.zidongqiao.shell.core.ParamStore
 import kotlin.random.Random
@@ -271,6 +274,25 @@ class ScriptBridge(
     }
 
     fun log(msg: String) = log("INFO", msg)
+
+    /**
+     * 屏幕上的气泡提示，给用户看脚本现在在干什么。
+     * Toast 必须在主线程弹，脚本线程直接 post 过去，不阻塞脚本。
+     * 同时写一份到日志页，两边都能对上。
+     */
+    fun toast(msg: String) {
+        log("INFO", msg)
+        val text = msg.take(60)
+        mainHandler.post {
+            try {
+                Toast.makeText(appContext, text, Toast.LENGTH_SHORT).show()
+            } catch (t: Throwable) {
+                // 个别系统禁后台 Toast，失败就算了，日志里还有
+            }
+        }
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     /** 屏幕宽高，坐标换算用 */
     fun screenWidth(): Int = service()?.resources?.displayMetrics?.widthPixels ?: 0

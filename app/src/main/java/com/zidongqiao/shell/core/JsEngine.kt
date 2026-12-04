@@ -274,6 +274,7 @@ class JsEngine(
         def("param") { a -> b.param(s(a, 0), s(a, 1)) }
         def("params") { a -> b.paramsJson() }
         def("log") { a -> b.log(a.joinToString(" ") { RhinoContext.toString(it) }); null }
+        def("toast") { a -> b.toast(a.joinToString(" ") { RhinoContext.toString(it) }); null }
         def("width") { b.screenWidth() }
         def("height") { b.screenHeight() }
         def("pkg") { b.foregroundPackage() }
