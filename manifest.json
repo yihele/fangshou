@@ -44,12 +44,19 @@
           "label": "只看广告任务",
           "type": "switch",
           "value": "false"
+        },
+        {
+          "key": "clickTexts",
+          "label": "点击文本",
+          "type": "text",
+          "value": "",
+          "hint": "多条用竖线分隔，例如 了解详情|查看详情"
         }
       ],
       "script": {
-        "ver": 7,
-        "url": "https://gitee.com/yihele/fangshou/raw/dist/scripts/kuaishou-7.zip",
-        "md5": "5bc096616d21ab218b9c0b33c325fcad",
+        "ver": 8,
+        "url": "https://gitee.com/yihele/fangshou/raw/dist/scripts/kuaishou-8.zip",
+        "md5": "ea699344207f3f7713823ba803d12f8b",
         "sig": ""
       }
     },
