@@ -1,7 +1,7 @@
 # 放手（fangshou）AI 交接文档
 
 > 给下一个接手的人或 AI 看的。看完这份就不用再翻历史对话。
-> 最后更新：2026-12-05，对应壳 0.5.4 / 脚本 kuaishou v24。
+> 最后更新：2026-12-05，对应壳 0.5.5 / 脚本 kuaishou v24。
 
 ---
 
@@ -29,7 +29,7 @@ Kotlin 原生壳「放手」（包名 `com.zidongqiao.shell`）已定型：壳�
 
 | 项 | 值 |
 |---|---|
-| 壳版本 | 0.5.4 / versionCode 21 / 16626106 字节 / md5 `c3bd055913c08add24a862a8f0e57030` |
+| 壳版本 | 0.5.5 / versionCode 22 / 16627502 字节 / md5 `faf4ea88ae2bdd05b03a26d7ed9f4e8d` |
 | 壳固定直链 | `https://gitee.com/yihele/fangshou/releases/download/latest/fangshou.apk` |
 | Shell Release | id `1408712`，tag `latest`，附件名固定 `fangshou.apk`（每次发版替换） |
 | 脚本 | kuaishou v24 / md5 `13b92e31c726f158a4b98503b442d7a6` / 9722 字节 |
@@ -93,6 +93,7 @@ AI交接文档.md                      本文件
 ### 5.3 状态条（FloatStatus）
 - 走 `TYPE_ACCESSIBILITY_OVERLAY`，与抓控件球同通道，不受后台限制（Android 11 起后台 Toast 全被拦，所以不能用 Toast）
 - 左下角、绿点＝跑、灰点＝正常结束、红点＝异常
+- **停脚本必须按住不放 1 秒**（v0.5.5 起）。原来是单点就停，脚本点「坚持离开」时坐标压到状态条上，把自己停了还报成"脚本异常"。系统长按判定是 500ms 改不了，所以自己算按下到抬起的时间差
 - 0.5.3 起：结束后**常驻不自动收起**，点一下才收；运行中点它是停脚本
 
 ### 5.4 保活（KeepAliveService）
