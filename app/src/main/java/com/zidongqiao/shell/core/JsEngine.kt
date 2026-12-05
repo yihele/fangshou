@@ -208,6 +208,20 @@ class JsEngine(
                 FloatStatus.finish("已停止")
                 return true
             }
+            // 停止时线程被 interrupt，异常链里会带 InterruptedException。
+            // 这不是脚本算错了，按"已停止"处理，别报成异常
+            if (containsInterrupt(t)) {
+                log("WARN", projectId, "脚本已停止")
+                FloatStatus.finish("已停止")
+                return true
+            }
+            // 停止时给线程发 interrupt，中途可能冒出 InterruptedException 的包装。
+            // 那不是崩溃，是正常停止，不能报成异常
+            if (isInterrupt(t)) {
+                log("WARN", projectId, "脚本已停止")
+                FloatStatus.finish("已停止")
+                return true
+            }
             log("ERR", projectId, "脚本异常：" + describe(t))
             FloatStatus.fail("异常停止")
             return false
@@ -258,6 +272,30 @@ class JsEngine(
     }
 
     /** 把 throwable 连同最内层原因写清楚，崩了就靠这条日志定位 */
+    /** 异常链里有没有 InterruptedException —— 有就说明是被停止打断的，不是崩溃 */
+    private fun containsInterrupt(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        var depth = 0
+        while (cur != null && depth < 6) {
+            if (cur is InterruptedException) return true
+            cur = cur.cause
+            depth++
+        }
+        return false
+    }
+
+    /** 异常链里有没有 InterruptedException（停止时的正常现象） */
+    private fun isInterrupt(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        var depth = 0
+        while (cur != null && depth < 6) {
+            if (cur is InterruptedException) return true
+            cur = cur.cause
+            depth++
+        }
+        return false
+    }
+
     private fun describe(t: Throwable): String {
         val sb = StringBuilder()
         var cur: Throwable? = t

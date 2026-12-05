@@ -7,8 +7,10 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
@@ -32,6 +34,9 @@ import java.util.concurrent.TimeUnit
 object FloatStatus {
 
     private const val HIDE_AFTER_FINISH_MS = 6000L
+
+    /** 按住多久才算"要停脚本"。脚本的点击都是一瞬，够不到这个时长 */
+    private const val STOP_HOLD_MS = 1000L
 
     private var root: LinearLayout? = null
     private var dot: View? = null
@@ -168,20 +173,41 @@ object FloatStatus {
         p.x = (8 * d).toInt()
         p.y = (24 * d).toInt()
 
-        row.setOnClickListener {
-            // 已经结束了：点一下就是把它收起来
-            if (ended) {
-                detach()
-                ended = false
-                return@setOnClickListener
-            }
-            val act = stopAction
-            if (act != null) {
-                try {
-                    act()
-                } catch (t: Throwable) {
+        // 触摸处理：按住不放满 1 秒才停脚本，短促一点什么都不做。
+        //
+        // 为什么不用 setOnLongClickListener：系统的长按判定是 500ms 左右，改不了。
+        // 用户要的是 1 秒，所以自己按下和抬起的时间差。
+        //
+        // 为什么必须挡住单点：原来是单点就停，脚本自己点「坚持离开」时坐标压到
+        // 这条状态条上，等于脚本把自己停了，日志还报成"脚本异常"。
+        var pressAt = 0L
+        row.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> pressAt = SystemClock.elapsedRealtime()
+                MotionEvent.ACTION_UP -> {
+                    val held = SystemClock.elapsedRealtime() - pressAt
+                    if (held >= STOP_HOLD_MS) {
+                        if (ended) {
+                            detach()
+                            ended = false
+                        } else {
+                            val act = stopAction
+                            if (act != null) {
+                                try {
+                                    act()
+                                } catch (t: Throwable) {
+                                }
+                            }
+                        }
+                    } else if (ended) {
+                        // 已经结束了，点一下收起
+                        detach()
+                        ended = false
+                    }
                 }
+                MotionEvent.ACTION_CANCEL -> pressAt = 0L
             }
+            true
         }
 
         root = row

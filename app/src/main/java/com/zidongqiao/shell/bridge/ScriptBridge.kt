@@ -323,7 +323,14 @@ class ScriptBridge(
         while (done < total) {
             gate()
             val step = minOf(100L, total - done)
-            Thread.sleep(step)
+            try {
+                Thread.sleep(step)
+            } catch (e: InterruptedException) {
+                // 停止按钮会给脚本线程发 interrupt。原来是让 InterruptedException
+                // 直接穿过 Rhino 的调用栈，最后冒成 ClassCastException 报"脚本异常"。
+                // 这里就地转成正常的"已停止"，走正常的停止分支
+                throw ScriptStop()
+            }
             done += step
         }
     }
