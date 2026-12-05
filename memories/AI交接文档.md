@@ -1,7 +1,7 @@
 # 放手（fangshou）AI 交接文档
 
 > 给下一个接手的人或 AI 看的。看完这份就不用再翻历史对话。
-> 最后更新：2026-12-05，对应壳 0.5.4 / 脚本 kuaishou v23。
+> 最后更新：2026-12-05，对应壳 0.5.4 / 脚本 kuaishou v24。
 
 ---
 
@@ -32,8 +32,8 @@ Kotlin 原生壳「放手」（包名 `com.zidongqiao.shell`）已定型：壳�
 | 壳版本 | 0.5.4 / versionCode 21 / 16626106 字节 / md5 `c3bd055913c08add24a862a8f0e57030` |
 | 壳固定直链 | `https://gitee.com/yihele/fangshou/releases/download/latest/fangshou.apk` |
 | Shell Release | id `1408712`，tag `latest`，附件名固定 `fangshou.apk`（每次发版替换） |
-| 脚本 | kuaishou v23 / md5 `e987f4ab74e7d6e3547fa7aebb0f86a0` / 10100 字节 |
-| 脚本地址 | `https://gitee.com/yihele/fangshou/raw/dist/scripts/kuaishou-23.zip` |
+| 脚本 | kuaishou v24 / md5 `13b92e31c726f158a4b98503b442d7a6` / 9722 字节 |
+| 脚本地址 | `https://gitee.com/yihele/fangshou/raw/dist/scripts/kuaishou-24.zip` |
 | 仓库 | `https://gitee.com/yihele/fangshou`，`main` 源码 / `dist` 分发 / `dump` 控件树 |
 | 令牌 | 只放 `local.properties` 的 `gitee.token=`，已 gitignore，**不进仓库、不进脚本** |
 | 清单 API | `GET https://gitee.com/api/v5/repos/yihele/fangshou/contents/manifest.json?ref=dist&access_token=<token>` |
@@ -162,8 +162,9 @@ AI交接文档.md                      本文件
 - 上滑浏览落地页 3~8 次，每次滑完等 5~10 秒
 - 所有返回动作统一 `backStep()` = 退之前若已在任务页就不退 + 退一步 + 等 3~5 秒 + 退之后若是任务页就停手。**终点只有任务页一个，靠它自己的真实节点判断**
 - 教训：不要靠猜关键词造「直播间识别」「首页识别」。首页没有任何节点样本，识别出来也没有后续动作（从首页进任务中心没实现），纯废逻辑，v22 加过、v23 已全部删除
-- `clickTexts` 的点击（v21 定型，v20 及以前都有 bug）：
-  - 时机：金币一到账就开始找，最多扫 **3 次**（每次间隔 1~2 秒），因为卡片比金币晚渲染
+- `clickTexts` 的点击（v24 按用户明确要求定的顺序）：
+  - 顺序：金币到账 → **先随机停 0~30 秒** → 停留结束再点「点击文本」→ 关广告
+  - 只点一次，不重试
   - 命中：同一关键词命中多个节点时取**面积最大**的（卡片上「免费阅读」既有灰标签又有大按钮，按遍历顺序会点到标签），在 bounds 内**随机取点**
   - 校验：点完等 0.9~1.4 秒重抄清单，卡片还在原位且没出现落地页特征 → 判定这次没点动，继续重试
   - 每次扫描必打日志：`第N次扫：扫了X个文字节点，没有…` / `第N次扫：命中「…」[x1,y1][x2,y2]，点进去` / `点了没反应，卡片还在原位`
