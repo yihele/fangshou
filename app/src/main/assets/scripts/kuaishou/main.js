@@ -78,7 +78,8 @@ function snap() {
         leaveText: "",
         leaveX: -1,
         leaveY: -1,
-        landing: false      // 自己点开的落地页（小说页、推广视频页），既不是广告也不是任务页
+        landing: false,     // 自己点开的落地页（小说页、推广视频页），既不是广告也不是任务页
+        live: false         // 直播间（只在广告刚点开时判定用）
     };
 
     // 「继续看」类：点了会再播一个广告，能多拿金币
@@ -87,10 +88,18 @@ function snap() {
     var LEAVE = ["残忍离开", "狠心离开", "坚持退出", "直接领取", "立即领取",
         "我知道了", "以后再说", "暂不观看", "放弃"];
 
+    var liveHit = 0;   // 直播间特征命中数
     for (var i = 0; i < arr.length; i++) {
         var n = arr[i];
         if (!n.on) continue;
         var t = n.t || "";
+
+        // 直播间特征：都是实机控件树里出现过的文字，命中两个以上才算
+        if (t.indexOf("说点什么") >= 0 || t.indexOf("去下载再得") >= 0 ||
+            t.indexOf("热门下载") >= 0 || t.indexOf("拆大奖") >= 0 ||
+            t.indexOf("热卖推荐榜") >= 0 || t.indexOf("直播回放") >= 0 ||
+            t.indexOf("去抢购") >= 0 || t.indexOf("街机游戏第") >= 0 ||
+            t.indexOf("游戏频道") >= 0) liveHit++;
 
         var cx = (n.x1 + n.x2) / 2;
         var cy = (n.y1 + n.y2) / 2;
@@ -176,6 +185,7 @@ function snap() {
     }
 
     s.taskPage = s.task && s.ad;
+    s.live = liveHit >= 2;
     return s;
 }
 
@@ -448,6 +458,15 @@ function settleAds() {
 
         var s = snap();
         if (s.taskPage) return true;
+
+        // 0. 直播间广告：只在刚点开广告的头 20 秒内判定一次。命中就直接退出去，
+        // 不走倒计时、不停留、不点卡片，这一轮广告直接放弃
+        if (s.live && spentMs < 20000) {
+            ui.log("识别到直播间广告，直接退出，跳过广告流程");
+            toast("直播间广告，退出");
+            backStep();
+            return snap().taskPage;
+        }
 
         // 1. 还在倒计时
         if (s.counting) {
