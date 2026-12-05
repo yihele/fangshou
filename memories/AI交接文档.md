@@ -1,7 +1,7 @@
 # 放手（fangshou）AI 交接文档
 
 > 给下一个接手的人或 AI 看的。看完这份就不用再翻历史对话。
-> 最后更新：2026-12-05，对应壳 0.5.5 / 脚本 kuaishou v25。
+> 最后更新：2026-12-05，对应壳 0.5.5 / 脚本 kuaishou v26。
 
 ---
 
@@ -32,8 +32,8 @@ Kotlin 原生壳「放手」（包名 `com.zidongqiao.shell`）已定型：壳�
 | 壳版本 | 0.5.5 / versionCode 22 / 16627502 字节 / md5 `faf4ea88ae2bdd05b03a26d7ed9f4e8d` |
 | 壳固定直链 | `https://gitee.com/yihele/fangshou/releases/download/latest/fangshou.apk` |
 | Shell Release | id `1408712`，tag `latest`，附件名固定 `fangshou.apk`（每次发版替换） |
-| 脚本 | kuaishou v25 / md5 `3d8b53984300710a395cc94bbe9760f7` / 10050 字节 |
-| 脚本地址 | `https://gitee.com/yihele/fangshou/raw/dist/scripts/kuaishou-25.zip` |
+| 脚本 | kuaishou v26 / md5 `9e6f0e4483f61f7e7e83a597d5bdf55a` / 10276 字节 |
+| 脚本地址 | `https://gitee.com/yihele/fangshou/raw/dist/scripts/kuaishou-26.zip` |
 | 仓库 | `https://gitee.com/yihele/fangshou`，`main` 源码 / `dist` 分发 / `dump` 控件树 |
 | 令牌 | 只放 `local.properties` 的 `gitee.token=`，已 gitignore，**不进仓库、不进脚本** |
 | 清单 API | `GET https://gitee.com/api/v5/repos/yihele/fangshou/contents/manifest.json?ref=dist&access_token=<token>` |
@@ -161,7 +161,8 @@ AI交接文档.md                      本文件
 - `isBtnText()`：必须关键词开头、≤10 字、无标点、不含「点击」「上滑」、控件高 ≤220。**这是被坑出来的**：广告卡说明文「这部剧有毒。五分钟入迷。点击继续观…」曾被当成「继续观看」按钮点，坐标正压「免费阅读」，直接误入小说页
 - 落地页识别：`阅读原文` / `目录·共` / `第N章` / `看视频免广告` / `上滑继续观看视频`，最多往外退 8 次
 - 上滑浏览落地页 3~8 次，每次滑完等 5~10 秒
-- 直播间广告（v25，用户明确要求）：只在刚点开广告的头 20 秒内判定，命中 `说点什么 / 去下载再得 / 热门下载 / 拆大奖 / 热卖推荐榜 / 直播回放 / 去抢购 / 街机游戏第 / 游戏频道` 中任意两个 → 直接 `backStep()` 退出，不看这个广告，不走倒计时/停留/点卡片
+- 直播间广告（v25 起，用户明确要求）：只在刚点开广告的头 20 秒内判定，命中 `说点什么 / 去下载再得 / 热门下载 / 拆大奖 / 热卖推荐榜 / 直播回放 / 去抢购 / 街机游戏第 / 游戏频道` 中任意两个 → 判定为直播间，这条链一直按直播间处理（`liveMode`），不走倒计时/停留/点卡片
+- 直播间退出弹窗（v26）：按返回会弹「再看11秒 得XX金币 / 继续观看 / 放弃奖励 / 换一个」。**必须点「放弃奖励」，绝不能点「继续观看」**——点继续观看会被带回直播间，永远退不出来。点完再退，最多 4 次
 - **教训**：识别只用用户给过的真实控件树里的文字，不猜页面
 - 所有返回动作统一 `backStep()` = 退之前若已在任务页就不退 + 退一步 + 等 3~5 秒 + 退之后若是任务页就停手。**终点只有任务页一个，靠它自己的真实节点判断**
 - 教训：不要靠猜关键词造「直播间识别」「首页识别」。首页没有任何节点样本，识别出来也没有后续动作（从首页进任务中心没实现），纯废逻辑，v22 加过、v23 已全部删除
