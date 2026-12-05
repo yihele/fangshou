@@ -446,6 +446,8 @@ function settleAds() {
     var closeTries = 0;     // 关广告点了几次
     var landingTries = 0;   // 从落地页往外退了几次
     var creativeOpened = false;  // 当前这支广告是否已经点开过卡片
+    var liveMode = false;        // 这条广告链已判定为直播间广告
+    var liveTries = 0;           // 从直播间往外退了几次
     var tick = 0;
 
     while (true) {
@@ -459,13 +461,32 @@ function settleAds() {
         var s = snap();
         if (s.taskPage) return true;
 
-        // 0. 直播间广告：只在刚点开广告的头 20 秒内判定一次。命中就直接退出去，
-        // 不走倒计时、不停留、不点卡片，这一轮广告直接放弃
-        if (s.live && spentMs < 20000) {
+        // 0. 直播间广告：只在刚点开广告的头 20 秒内做判定，判定出来以后这条链就一直按直播间处理，
+        // 不走倒计时、不停留、不点卡片
+        if (!liveMode && s.live && spentMs < 20000) {
+            liveMode = true;
             ui.log("识别到直播间广告，直接退出，跳过广告流程");
-            toast("直播间广告，退出");
+        }
+        if (liveMode) {
+            // 直播间按返回时会弹「再看11秒 得XX金币 / 继续观看 / 放弃奖励 / 换一个」。
+            // 这里必须点「放弃奖励」：点「继续观看」会被带回直播间，退都退不出来。
+            if (s.giveUpX >= 0) {
+                ui.log("直播间退出弹窗：点「放弃奖励」，不点继续观看");
+                toast("放弃奖励");
+                ui.tap(s.giveUpX, s.giveUpY);
+                ui.sleep(2000);
+                spentMs += 2000;
+                continue;
+            }
+            liveTries++;
+            if (liveTries > 4) {
+                ui.log("直播间退了 4 次还没出去，先放手");
+                return snap().taskPage;
+            }
+            toast("直播间广告，退出 " + liveTries + "/4");
+            ui.log("直播间：退一步，第 " + liveTries + " 次");
             backStep();
-            return snap().taskPage;
+            continue;
         }
 
         // 1. 还在倒计时
