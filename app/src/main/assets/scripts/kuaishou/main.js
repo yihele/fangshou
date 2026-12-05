@@ -436,7 +436,6 @@ function settleAds() {
     var closeTries = 0;     // 关广告点了几次
     var landingTries = 0;   // 从落地页往外退了几次
     var creativeOpened = false;  // 当前这支广告是否已经点开过卡片
-    var creativeTries = 0;       // 当前这支广告扫了几次「点击文本」
     var tick = 0;
 
     while (true) {
@@ -500,7 +499,6 @@ function settleAds() {
                 // 领完这支就结束了，后面是新的一支，计数跟着清零
                 closeTries = 0;
                 creativeOpened = false;
-                creativeTries = 0;
                 stayed = false;
             } else {
                 ui.log("没拿到领取奖励的位置");
@@ -524,7 +522,6 @@ function settleAds() {
                 stayed = false;
                 closeTries = 0;
                 creativeOpened = false;
-                creativeTries = 0;
                 ui.sleep(2500);
                 spentMs += 2500;
                 continue;
@@ -546,42 +543,12 @@ function settleAds() {
         if (s.earned) {
             idleMs = 0;
 
-            // 「点击文本」要在金币一到账就开始找，不能等随机停留。
-            // 停留有几秒到三十秒，快手经常在这期间把广告收走、退回任务页。
-            //
-            // 这里有三个原来写错的地方，一起改了：
-            //  · 原来只扫一次就把 clickedCreative 置 true，卡片晚渲染就永远点不到
-            //    → 改成最多扫 3 次，扫不到不封口
-            //  · 原来条件里带着 closeTries === 0，同一支广告关过一次就再也不点
-            //    → 去掉这把锁，点不点卡片和关了几次没有关系
-            //  · 原来点一下就当成功，其实可能点在没反应的小标签上
-            //    → 点完立刻验页面是否跳走，没跳算这次失败，继续重试
-            var spec = ui.param("clickTexts", "");
-            if (spec && !creativeOpened && creativeTries < 3) {
-                creativeTries++;
-                var hit = tryClickSpec(spec, creativeTries);
-                if (hit != null) {
-                    creativeOpened = true;
-                    browseOpened();
-                    spentMs += 9000;
-                    var sBack = snap();
-                    if (sBack.taskPage) return true;
-                    if (sBack.landing) continue;
-                } else if (creativeTries < 3) {
-                    // 卡片常常比金币晚一两秒才渲染出来，等一会儿回到循环顶重新抄清单再扫
-                    ui.log("卡片可能还没渲染，等 1~2 秒再扫第 " + (creativeTries + 1) + " 次");
-                    waitLoad(1200, 2000);
-                    continue;
-                } else {
-                    ui.log("「" + spec + "」扫了 3 次都没有，这条广告直接关");
-                }
-            }
-
+            // 顺序按用户定：金币到账 → 先随机停 0~30 秒 → 停留结束再点「点击文本」→ 关广告
             if (!stayed) {
                 stayed = true;
                 var stopSec = ui.rand(0, 31);
                 toast("金币已到账，停留 " + stopSec + " 秒");
-                ui.log("金币到账，随机停 " + stopSec + " 秒再关广告");
+                ui.log("金币到账，随机停 " + stopSec + " 秒后再点卡片");
                 for (var i = 0; i < stopSec; i++) {
                     if (!ui.ready()) return false;
                     if (i > 0 && i % 3 === 0) {
@@ -595,6 +562,22 @@ function settleAds() {
                     spentMs += 1000;
                 }
                 continue;
+            }
+
+            // 停留结束，按「点击文本」配置点一次
+            var spec = ui.param("clickTexts", "");
+            if (spec && !creativeOpened) {
+                creativeOpened = true;
+                var hit = tryClickSpec(spec, 1);
+                if (hit != null) {
+                    browseOpened();
+                    spentMs += 9000;
+                    var sBack = snap();
+                    if (sBack.taskPage) return true;
+                    if (sBack.landing) continue;
+                } else {
+                    ui.log("「" + spec + "」没找到，直接关广告");
+                }
             }
 
             if (closeTries >= 3) {
