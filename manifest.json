@@ -2,7 +2,7 @@
   "shell": {
     "versionCode": 22,
     "versionName": "0.5.5",
-    "url": "https://gitee.com/yihele/fangshou/raw/dist/apk/fangshou-0.5.5.apk",
+    "url": "https://github.com/yihele/fangshou/releases/download/v0.5.5/fangshou.apk",
     "md5": "faf4ea88ae2bdd05b03a26d7ed9f4e8d",
     "size": 16627502,
     "notes": "状态条按住1秒才停；停止不再报异常",
@@ -55,7 +55,7 @@
       ],
       "script": {
         "ver": 34,
-        "url": "https://gitee.com/yihele/fangshou/raw/dist/scripts/kuaishou-34.zip",
+        "url": "https://raw.githubusercontent.com/yihele/fangshou/dist/scripts/kuaishou-34.zip",
         "md5": "672e0c98f83ae757e72db51a029a9689",
         "sig": ""
       }
